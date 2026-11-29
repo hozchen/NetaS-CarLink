@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/icoca_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="bottom"
+    android:background="#FF1A1E24">
+
+    <!-- Top ambient zone: FrameLayout holding the dual cards + subtle show/hide toggle -->
+    <FrameLayout
+        android:id="@+id/top_ambient_zone"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/top_cards_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingTop="20dp"
+            android:paddingBottom="20dp">
+
+        <!-- Left: Phone-only ICCOA Music Player -->
+        <LinearLayout
+            android:id="@+id/music_card"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.55"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="14dp">
+
+            <ImageView
+                android:id="@+id/music_cover"
+                android:layout_width="88dp"
+                android:layout_height="88dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_music_disc"
+                android:contentDescription="@null" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="12dp">
+
+                <TextView
+                    android:id="@+id/music_source"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="● 手机播放源"
+                    android:textSize="11sp"
+                    android:textColor="#9918203E"
+                    android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/music_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="暂无播放"
+                    android:textSize="22sp"
+                    android:textStyle="bold"
+                    android:textColor="#EB141A34"
+                    android:singleLine="true"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/music_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="等待手机音乐"
+                    android:textSize="13sp"
+                    android:textColor="#9E1C2442"
+                    android:singleLine="true"
+                    android:ellipsize="end" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <ImageButton
+                    android:id="@+id/btn_prev"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:background="@null"
+                    android:src="@drawable/ic_media_prev"
+                    android:contentDescription="上一曲" />
+
+                <ImageButton
+                    android:id="@+id/btn_play_pause"
+                    android:layout_width="50dp"
+                    android:layout_height="50dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:padding="12dp"
+                    android:scaleType="fitCenter"
+                    android:background="@null"
+                    android:src="@drawable/ic_media_play"
+                    android:contentDescription="播放暂停" />
+
+                <ImageButton
+                    android:id="@+id/btn_next"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:background="@null"
+                    android:src="@drawable/ic_media_next"
+                    android:contentDescription="下一曲" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <View
+            android:layout_width="16dp"
+            android:layout_height="1dp" />
+
+        <!-- Right: Time + Solar/Lunar Capsule -->
+        <LinearLayout
+            android:id="@+id/info_capsule"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.95"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="start">
+
+                <TextView
+                    android:id="@+id/clock_time"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00"
+                    android:textSize="28sp"
+                    android:textStyle="bold"
+                    android:textColor="#E0161C36"
+                    android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/clock_sub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="周日 · NETA S"
+                    android:textSize="13sp"
+                    android:textColor="#941C2442"
+                    android:singleLine="true" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/info_sep"
+                android:layout_width="1dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="18dp"
+                android:layout_marginEnd="18dp"
+                android:background="#291C2442" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="start">
+
+                <TextView
+                    android:id="@+id/date_solar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="11月29日"
+                    android:textSize="26sp"
+                    android:textStyle="bold"
+                    android:textColor="#E0161C36"
+                    android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/date_lunar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="农历十月二十"
+                    android:textSize="13sp"
+                    android:textColor="#941C2442"
+                    android:singleLine="true" />
+            </LinearLayout>
+        </LinearLayout>
+        </LinearLayout>
+
+        <!-- Subtle toggle button in top-right corner to show/hide top cards -->
+        <TextView
+            android:id="@+id/btn_toggle_cards"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="14dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="隐藏卡片"
+            android:textSize="12sp"
+            android:alpha="0.55"
+            android:textColor="#FFFFFFFF" />
+    </FrameLayout>
+
+    <!-- 2:1 Samsung CarLink projection container, flat edges with feathered top/bottom blend -->
+    <FrameLayout
+        android:id="@+id/projection_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FF000000">
+
+        <TextureView
+            android:id="@+id/icoca_surface"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <View
+            android:id="@+id/seam_top"
+            android:layout_width="match_parent"
+            android:layout_height="24dp"
+            android:layout_gravity="top"
+            android:visibility="gone" />
+
+        <View
+            android:id="@+id/seam_bot"
+            android:layout_width="match_parent"
+            android:layout_height="24dp"
+            android:layout_gravity="bottom"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/icoca_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:text="@string/da_connecting"
+            android:textColor="#CCFFFFFF"
+            android:textSize="20sp"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/icoca_disconnect"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="10dp"
+            android:alpha="0.45"
+            android:text="@string/shortcut_disconnect_title"
+            android:textColor="#FFFFFFFF" />
+    </FrameLayout>
+
+    <!-- Bottom clearance (40dp) right past Neta S card bottom rounded corners -->
+    <View
+        android:id="@+id/bottom_ambient_spacer"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:visibility="gone" />
+
+</LinearLayout>

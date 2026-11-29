@@ -1,0 +1,623 @@
+package com.andrerinas.openheadunit.icoca
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.SurfaceTexture
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.andrerinas.openheadunit.App
+import com.andrerinas.openheadunit.R
+import com.andrerinas.openheadunit.connection.IcocaBridge
+import com.andrerinas.openheadunit.connection.IcocaLinkState
+import com.andrerinas.openheadunit.utils.AppLog
+import com.andrerinas.openheadunit.utils.Settings
+import com.andrerinas.openheadunit.utils.SystemUI
+import com.ucar.vehiclesdk.UCarCommon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Arrays
+import java.util.Calendar
+import java.util.Locale
+
+/**
+ * Host for the ICCOA CarLink phone stream (2:1, positioned just above Neta S's bottom card
+ * rounded corners with flat edges + static-locked ambient wallpaper color blend + top frosted
+ * phone-only music player & time/lunar capsule).
+ */
+class IcocaProjectionActivity : AppCompatActivity() {
+
+    private lateinit var bridge: IcocaBridge
+    private var textureView: TextureView? = null
+    private var activeSurface: Surface? = null
+    private var topZone: View? = null
+    private var bottomSpacer: View? = null
+    private var seamTop: View? = null
+    private var seamBot: View? = null
+    private var hintView: View? = null
+    private var projectionContainer: FrameLayout? = null
+    private var rootView: View? = null
+
+    // Top-zone Option C views
+    private var topCardsContainer: View? = null
+    private var btnToggleCards: TextView? = null
+    private var cardsVisible: Boolean = true
+    private var musicCard: View? = null
+    private var infoCapsule: View? = null
+    private var musicCover: ImageView? = null
+    private var musicSource: TextView? = null
+    private var musicTitle: TextView? = null
+    private var musicArtist: TextView? = null
+    private var btnPrev: ImageButton? = null
+    private var btnPlayPause: ImageButton? = null
+    private var btnNext: ImageButton? = null
+    private var clockTime: TextView? = null
+    private var clockSub: TextView? = null
+    private var dateSolar: TextView? = null
+    private var dateLunar: TextView? = null
+    private var infoSep: View? = null
+
+    private var ambientLocked: Boolean = false
+    private var sampleScheduled: Boolean = false
+    private var isLightAmbient: Boolean = false
+
+    // Music playback state (phone ICCOA source only)
+    private var localPlaying: Boolean = false
+    private var lastTitle: String? = null
+    private var lastCoverKey: Long = 0L
+    private var coverDecodeJob: Job? = null
+    private var currentCoverBitmap: Bitmap? = null
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            updateClockAndDate()
+            uiHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(R.layout.activity_icoca_projection)
+        applySystemUiMode()
+
+        bridge = App.provide(this).icocaBridge
+        rootView = findViewById(R.id.icoca_root)
+        topZone = findViewById(R.id.top_ambient_zone)
+        bottomSpacer = findViewById(R.id.bottom_ambient_spacer)
+        seamTop = findViewById(R.id.seam_top)
+        seamBot = findViewById(R.id.seam_bot)
+        hintView = findViewById(R.id.icoca_hint)
+        projectionContainer = findViewById(R.id.projection_container)
+
+        topCardsContainer = findViewById(R.id.top_cards_container)
+        btnToggleCards = findViewById(R.id.btn_toggle_cards)
+        musicCard = findViewById(R.id.music_card)
+        infoCapsule = findViewById(R.id.info_capsule)
+        musicCover = findViewById(R.id.music_cover)
+        musicSource = findViewById(R.id.music_source)
+        musicTitle = findViewById(R.id.music_title)
+        musicArtist = findViewById(R.id.music_artist)
+        btnPrev = findViewById(R.id.btn_prev)
+        btnPlayPause = findViewById(R.id.btn_play_pause)
+        btnNext = findViewById(R.id.btn_next)
+        clockTime = findViewById(R.id.clock_time)
+        clockSub = findViewById(R.id.clock_sub)
+        dateSolar = findViewById(R.id.date_solar)
+        dateLunar = findViewById(R.id.date_lunar)
+        infoSep = findViewById(R.id.info_sep)
+
+        setupCoverRounding()
+        applyCardTheme(isLight = false)
+        updateClockAndDate()
+
+        val prefs = getSharedPreferences("netas_ui", Context.MODE_PRIVATE)
+        cardsVisible = prefs.getBoolean("show_top_cards", true)
+        applyCardsVisibility()
+        btnToggleCards?.setOnClickListener {
+            cardsVisible = !cardsVisible
+            prefs.edit().putBoolean("show_top_cards", cardsVisible).apply()
+            applyCardsVisibility()
+        }
+
+        // Media controls -> direct ICCOA key events to phone
+        btnPrev?.setOnClickListener {
+            bridge.sendMediaKey(UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PREVIOUS)
+        }
+        btnPlayPause?.setOnClickListener {
+            // Samsung CarLink often reports isPlaying=false even while playing;
+            // toggle locally and send explicit PAUSE / PLAY key events.
+            val key = if (localPlaying) {
+                UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PAUSE
+            } else {
+                UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PLAY
+            }
+            bridge.sendMediaKey(key)
+            localPlaying = !localPlaying
+            btnPlayPause?.setImageResource(
+                if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
+            )
+        }
+        btnNext?.setOnClickListener {
+            bridge.sendMediaKey(UCarCommon.KeyCodeType.KEY_CODE_MEDIA_NEXT)
+        }
+
+        // Tap top/bottom ambient area to manually re-sample after changing phone wallpaper
+        val resampleClick = View.OnClickListener {
+            ambientLocked = false
+            sampleAmbientOnce()
+        }
+        topZone?.setOnClickListener(resampleClick)
+        bottomSpacer?.setOnClickListener(resampleClick)
+
+        rootView?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            updateSplitLayout(v.width, v.height)
+        }
+
+        val view = findViewById<TextureView>(R.id.icoca_surface)
+        textureView = view
+        view.isClickable = true
+        view.isFocusable = false
+        view.setOnTouchListener { _, event ->
+            forwardTouch(event)
+            true
+        }
+
+        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                AppLog.i("ICCOA projection: surfaceTextureAvailable ${width}x$height")
+                activeSurface?.release()
+                val surface = Surface(st)
+                activeSurface = surface
+                bridge.setSurface(surface)
+            }
+
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                AppLog.i("ICCOA projection: surfaceTextureSizeChanged ${width}x$height")
+                val surface = activeSurface ?: Surface(st).also { activeSurface = it }
+                bridge.setSurface(surface)
+            }
+
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                AppLog.i("ICCOA projection: surfaceTextureDestroyed")
+                bridge.onSurfaceDestroyed()
+                activeSurface?.release()
+                activeSurface = null
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                if (hintView?.visibility == View.VISIBLE) {
+                    hintView?.visibility = View.GONE
+                }
+                if (!ambientLocked && !sampleScheduled) {
+                    sampleScheduled = true
+                    view.postDelayed({
+                        sampleScheduled = false
+                        if (!ambientLocked) sampleAmbientOnce()
+                    }, 1500L)
+                }
+            }
+        }
+
+        findViewById<View>(R.id.icoca_disconnect).setOnClickListener {
+            AppLog.i("ICCOA projection: disconnect tapped")
+            bridge.disconnectSession()
+            finish()
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    bridge.state.collect { state ->
+                        if (state.phase != IcocaLinkState.Phase.Connected) {
+                            ambientLocked = false
+                        }
+                        hintView?.visibility =
+                            if (state.phase == IcocaLinkState.Phase.Connected) View.GONE else View.VISIBLE
+                    }
+                }
+                launch {
+                    bridge.music.collect { info ->
+                        renderMusicInfo(info)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyCardsVisibility() {
+        topCardsContainer?.visibility = if (cardsVisible) View.VISIBLE else View.INVISIBLE
+        btnToggleCards?.text = if (cardsVisible) "隐藏卡片" else "显示卡片"
+    }
+
+    private fun setupCoverRounding() {
+        val cover = musicCover ?: return
+        val radiusPx = dpToPx(14f)
+        cover.clipToOutline = true
+        cover.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+            }
+        }
+    }
+
+    private fun renderMusicInfo(info: UCarCommon.MusicInfo?) {
+        if (info == null || info.isDestroyed) {
+            localPlaying = false
+            lastTitle = null
+            musicSource?.text = "● 手机播放源"
+            musicTitle?.text = "暂无播放"
+            musicArtist?.text = "等待手机音乐"
+            btnPlayPause?.setImageResource(R.drawable.ic_media_play)
+            resetCover()
+            return
+        }
+
+        val title = info.title?.takeIf { it.isNotBlank() } ?: "未知曲目"
+        val artist = listOfNotNull(
+            info.artistName?.takeIf { it.isNotBlank() },
+            info.albumName?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").ifEmpty { "手机播放源" }
+
+        val totalMs = info.totalTimesMs.coerceAtLeast(0L)
+        musicSource?.text = if (totalMs > 0L) "● 手机播放源 · ${formatDuration(totalMs)}" else "● 手机播放源"
+        musicTitle?.text = title
+        musicArtist?.text = artist
+
+        // When a new track arrives, assume it is playing unless user pauses it
+        if (title != lastTitle) {
+            lastTitle = title
+            localPlaying = true
+        } else if (info.isPlaying) {
+            localPlaying = true
+        }
+
+        btnPlayPause?.setImageResource(
+            if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
+        )
+
+        val coverBytes = info.cover
+        if (coverBytes == null || coverBytes.isEmpty()) {
+            resetCover()
+        } else {
+            val key = (coverBytes.size.toLong() shl 32) or (Arrays.hashCode(coverBytes).toLong() and 0xFFFFFFFFL)
+            if (key != lastCoverKey) {
+                lastCoverKey = key
+                decodeCoverAsync(coverBytes)
+            }
+        }
+    }
+
+    private fun decodeCoverAsync(bytes: ByteArray) {
+        coverDecodeJob?.cancel()
+        coverDecodeJob = lifecycleScope.launch {
+            val decoded = withContext(Dispatchers.Default) {
+                try {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                    var sample = 1
+                    val maxDim = maxOf(opts.outWidth, opts.outHeight)
+                    while (maxDim / sample > 256) sample *= 2
+                    BitmapFactory.decodeByteArray(
+                        bytes,
+                        0,
+                        bytes.size,
+                        BitmapFactory.Options().apply { inSampleSize = sample },
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (decoded != null) {
+                val old = currentCoverBitmap
+                currentCoverBitmap = decoded
+                musicCover?.setImageBitmap(decoded)
+                if (old != null && old !== decoded && !old.isRecycled) {
+                    old.recycle()
+                }
+            }
+        }
+    }
+
+    private fun resetCover() {
+        lastCoverKey = 0L
+        coverDecodeJob?.cancel()
+        musicCover?.setImageResource(R.drawable.ic_music_disc)
+        val old = currentCoverBitmap
+        currentCoverBitmap = null
+        if (old != null && !old.isRecycled) old.recycle()
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val min = totalSec / 60L
+        val sec = totalSec % 60L
+        return String.format(Locale.US, "%02d:%02d", min, sec)
+    }
+
+    private fun updateClockAndDate() {
+        val cal = Calendar.getInstance()
+        val hh = cal.get(Calendar.HOUR_OF_DAY)
+        val mm = cal.get(Calendar.MINUTE)
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        clockTime?.text = String.format(Locale.US, "%02d:%02d", hh, mm)
+        clockSub?.text = "${ChineseLunar.formatWeekday(cal)} · NETA S"
+        dateSolar?.text = "${month}月${day}日"
+        dateLunar?.text = ChineseLunar.formatLunar(cal.timeInMillis)
+    }
+
+    private fun applyCardTheme(isLight: Boolean) {
+        isLightAmbient = isLight
+        val cardRadius = dpToPx(22f)
+        val cardBgColor = if (isLight) Color.argb(96, 255, 255, 255) else Color.argb(64, 0, 0, 0)
+        val cardStrokeColor = if (isLight) Color.argb(148, 255, 255, 255) else Color.argb(46, 255, 255, 255)
+        val strokePx = dpToPx(1f).toInt().coerceAtLeast(1)
+
+        fun makeGlass(): GradientDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cardRadius
+            setColor(cardBgColor)
+            setStroke(strokePx, cardStrokeColor)
+        }
+        musicCard?.background = makeGlass()
+        infoCapsule?.background = makeGlass()
+
+        val primaryText = if (isLight) Color.argb(235, 20, 26, 52) else Color.argb(235, 255, 255, 255)
+        val secondaryText = if (isLight) Color.argb(158, 28, 36, 66) else Color.argb(168, 226, 232, 248)
+        val sepColor = if (isLight) Color.argb(42, 28, 36, 66) else Color.argb(46, 255, 255, 255)
+
+        musicTitle?.setTextColor(primaryText)
+        musicArtist?.setTextColor(secondaryText)
+        musicSource?.setTextColor(secondaryText)
+        clockTime?.setTextColor(primaryText)
+        clockSub?.setTextColor(secondaryText)
+        dateSolar?.setTextColor(primaryText)
+        dateLunar?.setTextColor(secondaryText)
+        btnToggleCards?.setTextColor(secondaryText)
+        infoSep?.setBackgroundColor(sepColor)
+
+        val secBtnBg = if (isLight) Color.argb(102, 255, 255, 255) else Color.argb(40, 255, 255, 255)
+        val playBtnBg = if (isLight) Color.argb(224, 24, 30, 56) else Color.argb(230, 255, 255, 255)
+        val playIconTint = if (isLight) Color.WHITE else Color.rgb(24, 30, 56)
+
+        fun makeCircle(color: Int): GradientDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+        btnPrev?.background = makeCircle(secBtnBg)
+        btnNext?.background = makeCircle(secBtnBg)
+        btnPlayPause?.background = makeCircle(playBtnBg)
+
+        btnPrev?.imageTintList = ColorStateList.valueOf(primaryText)
+        btnNext?.imageTintList = ColorStateList.valueOf(primaryText)
+        btnPlayPause?.imageTintList = ColorStateList.valueOf(playIconTint)
+    }
+
+    private fun sampleAmbientOnce() {
+        val tv = textureView ?: return
+        if (!tv.isAvailable) return
+        val bmp: Bitmap = try {
+            tv.getBitmap(64, 32)
+        } catch (_: Throwable) {
+            null
+        } ?: return
+
+        try {
+            val topColor = averageRegion(bmp, 2, 0, 62, 2)
+            val botColor = averageRegion(bmp, 2, 30, 62, 32)
+            // Avoid locking onto an all-black frame before CarLink finishes rendering
+            if (isNearlyBlack(topColor) && isNearlyBlack(botColor)) return
+
+            rootView?.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(topColor, topColor, botColor, botColor),
+            )
+            seamTop?.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(topColor, Color.argb(0, Color.red(topColor), Color.green(topColor), Color.blue(topColor))),
+            )
+            seamBot?.background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(botColor, Color.argb(0, Color.red(botColor), Color.green(botColor), Color.blue(botColor))),
+            )
+            val luma = 0.299 * Color.red(topColor) + 0.587 * Color.green(topColor) + 0.114 * Color.blue(topColor)
+            applyCardTheme(isLight = luma >= 140.0)
+            ambientLocked = true
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    private fun averageRegion(bmp: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Int {
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var n = 0L
+        for (y in y0 until y1.coerceAtMost(bmp.height)) {
+            for (x in x0 until x1.coerceAtMost(bmp.width)) {
+                val p = bmp.getPixel(x, y)
+                r += Color.red(p)
+                g += Color.green(p)
+                b += Color.blue(p)
+                n++
+            }
+        }
+        if (n == 0L) return Color.rgb(26, 30, 36)
+        return Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+    }
+
+    private fun isNearlyBlack(c: Int): Boolean =
+        Color.red(c) < 8 && Color.green(c) < 8 && Color.blue(c) < 8
+
+    private fun updateSplitLayout(rootW: Int, rootH: Int) {
+        if (rootW <= 0 || rootH <= 0) return
+        val proj = projectionContainer ?: return
+        val targetProjH = ((rootW / 2) / 16) * 16
+        val showAmbient = rootH > targetProjH + 64
+        val vis = if (showAmbient) View.VISIBLE else View.GONE
+        topZone?.visibility = vis
+        bottomSpacer?.visibility = vis
+        seamTop?.visibility = vis
+        seamBot?.visibility = vis
+        val desiredH = if (showAmbient) targetProjH else ViewGroup.LayoutParams.MATCH_PARENT
+        val lp = proj.layoutParams
+        if (lp.height != desiredH) {
+            lp.height = desiredH
+            proj.layoutParams = lp
+        }
+        // Scale typography, buttons, and cover proportionally to rootW (1568px = 1.0x mockup)
+        if (showAmbient) {
+            val s = (rootW / 1568f).coerceIn(0.45f, 1.5f)
+            fun px(v: Float): Int = (v * s).toInt().coerceAtLeast(1)
+
+            musicSource?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
+            musicTitle?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * s)
+            musicArtist?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
+            clockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 54f * s)
+            clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
+            dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 48f * s)
+            dateLunar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
+            btnToggleCards?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
+
+            infoSep?.let { sep ->
+                val slp = sep.layoutParams
+                val targetH = px(96f)
+                if (slp.height != targetH) {
+                    slp.height = targetH
+                    sep.layoutParams = slp
+                }
+            }
+
+            fun resizeBtn(btn: ImageButton?, sizePx: Int, padPx: Int) {
+                btn ?: return
+                val blp = btn.layoutParams
+                if (blp.width != sizePx || blp.height != sizePx) {
+                    blp.width = sizePx
+                    blp.height = sizePx
+                    btn.layoutParams = blp
+                }
+                btn.setPadding(padPx, padPx, padPx, padPx)
+            }
+            resizeBtn(btnPrev, px(74f), px(20f))
+            resizeBtn(btnPlayPause, px(90f), px(22f))
+            resizeBtn(btnNext, px(74f), px(20f))
+
+            val botH = dpToPx(40f).toInt()
+            val topH = (rootH - targetProjH - botH).coerceAtLeast(0)
+            val cardH = (topH - dpToPx(40f).toInt()).coerceAtLeast(0)
+            val coverSize = (cardH - px(52f)).coerceIn(px(110f), px(196f))
+            musicCover?.let { c ->
+                val clp = c.layoutParams
+                if (clp.width != coverSize || clp.height != coverSize) {
+                    clp.width = coverSize
+                    clp.height = coverSize
+                    c.layoutParams = clp
+                }
+            }
+        }
+    }
+
+    private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density
+
+    private fun forwardTouch(event: MotionEvent): Boolean {
+        val view = textureView ?: return false
+        val viewW = view.width
+        val viewH = view.height
+        if (viewW <= 0 || viewH <= 0) return false
+        val targetW = bridge.videoWidth
+        val targetH = bridge.videoHeight
+        if (targetW <= 0 || targetH <= 0) return false
+
+        val count = event.pointerCount
+        if (count <= 0) return false
+        val ids = IntArray(count)
+        val xs = IntArray(count)
+        val ys = IntArray(count)
+        val sx = targetW.toFloat() / viewW
+        val sy = targetH.toFloat() / viewH
+        for (i in 0 until count) {
+            ids[i] = event.getPointerId(i)
+            xs[i] = (event.getX(i) * sx).toInt().coerceIn(0, targetW - 1)
+            ys[i] = (event.getY(i) * sy).toInt().coerceIn(0, targetH - 1)
+        }
+        val sent = bridge.sendTouch(event.action, ids, xs, ys)
+        if (!sent && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            AppLog.w("ICCOA projection: touch channel not ready (encryption/negotiation still settling)")
+        }
+        return sent
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ambientLocked = false
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isForeground = true
+        uiHandler.removeCallbacks(ticker)
+        uiHandler.post(ticker)
+    }
+
+    override fun onStop() {
+        isForeground = false
+        uiHandler.removeCallbacks(ticker)
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applySystemUiMode()
+    }
+
+    override fun onDestroy() {
+        uiHandler.removeCallbacks(ticker)
+        coverDecodeJob?.cancel()
+        val old = currentCoverBitmap
+        currentCoverBitmap = null
+        if (old != null && !old.isRecycled) old.recycle()
+        activeSurface?.release()
+        activeSurface = null
+        super.onDestroy()
+    }
+
+    private fun applySystemUiMode() {
+        // Keep Neta S's own top status bar and bottom navigation/HVAC bar visible
+    }
+
+    companion object {
+        @Volatile
+        var isForeground: Boolean = false
+            private set
+
+        fun intent(context: Context): Intent = Intent(context, IcocaProjectionActivity::class.java)
+    }
+}

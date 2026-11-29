@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icoca_panel_bg">#0E1012</color>
+    <color name="icoca_widget_slot_bg">#1A1E22</color>
+    <color name="icoca_widget_slot_stroke">#2C3238</color>
+    <color name="icoca_widget_hint_text">#9AA3AD</color>
+    <color name="icoca_clock_primary">#F2F5F8</color>
+    <color name="icoca_clock_secondary">#8C96A0</color>
+</resources>

@@ -135,6 +135,9 @@ public class IccoaManager {
      */
     private static final boolean SUPPORT_SOFT_AP = false;
 
+    /** 是否启用无线广播（BLE + Wi-Fi P2P）。false 时仅保留 USB 有线 CarLink，避免 10003 轮询耗电。 */
+    private static final boolean ENABLE_WIRELESS = false;
+
     /** 会话是否正在进行（已连接或已出画）。由连接回调维护，看门狗据此避让。 */
     private volatile boolean sessionActive = false;
 
@@ -191,6 +194,7 @@ public class IccoaManager {
     };
 
     private void scheduleAutoRefresh() {
+        if (!ENABLE_WIRELESS) return;
         main.removeCallbacks(autoRefreshRunnable);
         main.postDelayed(autoRefreshRunnable, AUTO_REFRESH_INTERVAL_MS);
     }
@@ -412,6 +416,15 @@ public class IccoaManager {
      */
     private void reAdvertise() {
         if (adapter == null) return;
+        android.os.PowerManager pm = (android.os.PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
+        if (pm != null && !pm.isInteractive()) {
+            log("屏幕已熄灭，暂停重播（避免息屏期间持续 10003 重试）");
+            try { adapter.stopAdvertise(); } catch (Throwable ignored) { }
+            sessionActive = false;
+            castStarted = false;
+            castSurface = null;
+            return;
+        }
         try {
             adapter.registerCarConnectListener(connectListener);
             adapter.registerPhoneDataListener(phoneDataListener);
@@ -499,8 +512,12 @@ public class IccoaManager {
         } catch (Throwable t) {
             log("enableUsbDeviceDetection 异常: " + t);
         }
-        boolean ok = adapter.startAdvertise();
-        log((ok ? "✓ " : "✗ ") + "startAdvertise() = " + ok);
+        if (ENABLE_WIRELESS) {
+            boolean ok = adapter.startAdvertise();
+            log((ok ? "✓ " : "✗ ") + "startAdvertise() = " + ok);
+        } else {
+            log("已屏蔽无线广播（ENABLE_WIRELESS=false），仅使用 USB 有线通道");
+        }
         tryStartCast();
     }
 
@@ -512,7 +529,7 @@ public class IccoaManager {
      * 这里的十秒预算只用于「Surface 已设但尚未 valid」的短暂窗口。
      */
     private void tryStartCast() {
-        if (!sdkReady || castStarted || adapter == null) return;
+        if (!sdkReady || !sessionActive || castStarted || adapter == null) return;
         Surface s = surface;
         if (s == null || !s.isValid()) {
             if (castRetry < CAST_RETRY_MAX) {
@@ -686,7 +703,10 @@ public class IccoaManager {
         @Override public void onCallInfoReceived(String phoneId, UCarCommon.CallInfo info) { }
         @Override public void onPhoneStateInfoReceived(String phoneId, UCarCommon.PhoneStateInfo info) { }
         @Override public void onPOIReceived(String phoneId, UCarCommon.POIAddress poi) { }
-        @Override public void onAudioFocusChanged(UCarCommon.AudioType type, int focus) { }
+        @Override
+        public void onAudioFocusChanged(UCarCommon.AudioType type, int focus) {
+            log("onAudioFocusChanged type=" + type + " focus=" + focus);
+        }
 
         @Override
         @SuppressWarnings("rawtypes")
@@ -698,7 +718,57 @@ public class IccoaManager {
 
         @Override
         public UCarCommon.AudioAttributes getAudioAttributesByType(UCarCommon.AudioType type) {
-            return null;
+            if (type == null) return null;
+            final int usage;
+            final int contentType;
+            final int focusGain;
+            final int streamType;
+            if (type == UCarCommon.AudioType.STREAM_TTS) {
+                // 导航/TTS 走独立导航通道 + MAY_DUCK，避免被音乐流抢占或顶掉
+                usage = android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE;
+                contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
+                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
+                streamType = android.media.AudioManager.STREAM_MUSIC;
+            } else if (type == UCarCommon.AudioType.STREAM_CAST_MUSIC) {
+                usage = android.media.AudioAttributes.USAGE_MEDIA;
+                contentType = android.media.AudioAttributes.CONTENT_TYPE_MUSIC;
+                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN;
+                streamType = android.media.AudioManager.STREAM_MUSIC;
+            } else if (type == UCarCommon.AudioType.STREAM_AI_ASSISTANT) {
+                usage = android.media.AudioAttributes.USAGE_ASSISTANT;
+                contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
+                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE;
+                streamType = android.media.AudioManager.STREAM_MUSIC;
+            } else if (type == UCarCommon.AudioType.STREAM_IP_CALL
+                    || type == UCarCommon.AudioType.STREAM_MODEM_CALL) {
+                usage = android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION;
+                contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
+                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT;
+                streamType = android.media.AudioManager.STREAM_VOICE_CALL;
+            } else if (type == UCarCommon.AudioType.STREAM_RING) {
+                usage = android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE;
+                contentType = android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION;
+                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT;
+                streamType = android.media.AudioManager.STREAM_RING;
+            } else if (type == UCarCommon.AudioType.STREAM_NOTIFICATION
+                    || type == UCarCommon.AudioType.STREAM_SYSTEM) {
+                usage = android.media.AudioAttributes.USAGE_NOTIFICATION;
+                contentType = android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION;
+                focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
+                streamType = android.media.AudioManager.STREAM_NOTIFICATION;
+            } else {
+                return null;
+            }
+            final android.media.AudioAttributes attrs = new android.media.AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(contentType)
+                    .build();
+            return new UCarCommon.AudioAttributes() {
+                @Override public android.media.AudioAttributes getAudioAttributes() { return attrs; }
+                @Override public android.media.AudioAttributes getAudioFocusAudioAttributes() { return attrs; }
+                @Override public int getFocusGain() { return focusGain; }
+                @Override public int getStreamType() { return streamType; }
+            };
         }
     };
 
@@ -752,8 +822,8 @@ public class IccoaManager {
                 .setScreenHeight(sh)
                 .setVideoDisplayWidth(vw)
                 .setVideoDisplayHeight(vh)
-                .setSupportP2P(true)
-                .setSupportSoftAP(SUPPORT_SOFT_AP)
+                .setSupportP2P(ENABLE_WIRELESS)
+                .setSupportSoftAP(ENABLE_WIRELESS && SUPPORT_SOFT_AP)
                 .setSupportCamera(false)
                 .setSupportHevc(false)
                 .setSupportMic(true)

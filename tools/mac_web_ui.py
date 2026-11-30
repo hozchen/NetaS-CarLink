@@ -110,7 +110,7 @@ HTML_PAGE = """<!doctype html>
   <div class="stage" id="stage">
     <div class="netas-card" id="netasCard" onclick="if(event.target===this) sampleAmbientOnce()">
       <div id="topBar" style="width:100%;flex:1;position:relative;display:flex;align-items:center;justify-content:space-between;padding:24px 24px 16px;gap:16px;box-sizing:border-box;">
-        <button id="toggleCardsBtn" onclick="event.stopPropagation();toggleTopCards()" style="position:absolute;top:6px;right:14px;background:transparent;border:none;color:rgba(255,255,255,0.6);font-size:13px;cursor:pointer;padding:4px 10px;z-index:5;">隐藏卡片</button>
+        <button id="toggleCardsBtn" onclick="event.stopPropagation();toggleTopCards()" style="position:absolute;top:6px;right:14px;background:transparent;border:none;color:rgba(255,255,255,0.65);font-size:13px;cursor:pointer;padding:4px 10px;z-index:5;">⇄ 双卡模式</button>
         <div id="topCardsWrap" style="width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;">
         <div id="musicCard" style="flex:1.55;height:100%;max-height:210px;border-radius:24px;background:rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.35);display:flex;align-items:center;padding:16px 20px;gap:18px;box-sizing:border-box;">
           <div style="width:110px;height:110px;border-radius:16px;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:40px;">💿</div>
@@ -136,6 +136,14 @@ HTML_PAGE = """<!doctype html>
             <div style="font-size:14px;opacity:0.75;margin-top:4px;">农历十月二十</div>
           </div>
         </div>
+        </div>
+        <div id="pureClockWrap" style="width:100%;height:100%;max-height:210px;border-radius:24px;background:rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.35);display:none;align-items:center;justify-content:center;gap:32px;padding:0 36px;box-sizing:border-box;">
+          <div id="pTime" style="font-size:64px;font-weight:700;line-height:1;">18:12</div>
+          <div style="width:1px;height:68px;background:rgba(255,255,255,0.28);flex-shrink:0;"></div>
+          <div style="white-space:nowrap;">
+            <div id="pDate" style="font-size:30px;font-weight:700;line-height:1.15;">11月29日 · 周日</div>
+            <div style="font-size:16px;opacity:0.75;margin-top:6px;">农历十月二十 · NETA S</div>
+          </div>
         </div>
       </div>
       <div class="screen-wrap">
@@ -180,11 +188,13 @@ async function applyPreset() {
   await apiPost('/api/set_display', { width: w, height: h, dpi, reconnect: true });
 }
 function sendKey(key) { apiPost('/api/key', { key }); }
-let cardsShown = true;
+let topCardMode = 0; // 0: dual, 1: pure clock, 2: hidden
 function toggleTopCards() {
-  cardsShown = !cardsShown;
-  document.getElementById('topCardsWrap').style.visibility = cardsShown ? 'visible' : 'hidden';
-  document.getElementById('toggleCardsBtn').textContent = cardsShown ? '隐藏卡片' : '显示卡片';
+  topCardMode = (topCardMode + 1) % 3;
+  document.getElementById('topCardsWrap').style.display = topCardMode === 0 ? 'flex' : 'none';
+  document.getElementById('pureClockWrap').style.display = topCardMode === 1 ? 'flex' : 'none';
+  const labels = ['⇄ 双卡模式', '⇄ 纯净时钟', '⇄ 纯净壁纸'];
+  document.getElementById('toggleCardsBtn').textContent = labels[topCardMode];
 }
 let mockPlaying = true;
 function toggleMockPlay() {
@@ -196,12 +206,18 @@ function tickClock() {
   const d = new Date();
   const pad = n => String(n).padStart(2, '0');
   const weeks = ['周日','周一','周二','周三','周四','周五','周六'];
+  const timeStr = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  const dateStr = (d.getMonth() + 1) + '月' + d.getDate() + '日';
   const t = document.getElementById('cTime');
-  if (t) t.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  if (t) t.textContent = timeStr;
   const s = document.getElementById('cSub');
   if (s) s.textContent = weeks[d.getDay()] + ' · NETA S';
   const dt = document.getElementById('cDate');
-  if (dt) dt.textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  if (dt) dt.textContent = dateStr;
+  const pt = document.getElementById('pTime');
+  if (pt) pt.textContent = timeStr;
+  const pd = document.getElementById('pDate');
+  if (pd) pd.textContent = dateStr + ' · ' + weeks[d.getDay()];
 }
 setInterval(tickClock, 1000);
 tickClock();

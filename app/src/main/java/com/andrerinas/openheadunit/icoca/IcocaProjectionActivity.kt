@@ -63,10 +63,16 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var projectionContainer: FrameLayout? = null
     private var rootView: View? = null
 
-    // Top-zone Option C views
+    // Top-zone multi-mode views (MODE_DUAL / MODE_CLOCK / MODE_HIDDEN)
     private var topCardsContainer: View? = null
+    private var pureClockContainer: View? = null
+    private var pureClockCard: View? = null
+    private var pureClockTime: TextView? = null
+    private var pureClockSep: View? = null
+    private var pureClockDate: TextView? = null
+    private var pureClockSub: TextView? = null
     private var btnToggleCards: TextView? = null
-    private var cardsVisible: Boolean = true
+    private var topCardMode: Int = MODE_DUAL
     private var musicCard: View? = null
     private var infoCapsule: View? = null
     private var musicCover: ImageView? = null
@@ -117,6 +123,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
         projectionContainer = findViewById(R.id.projection_container)
 
         topCardsContainer = findViewById(R.id.top_cards_container)
+        pureClockContainer = findViewById(R.id.pure_clock_container)
+        pureClockCard = findViewById(R.id.pure_clock_card)
+        pureClockTime = findViewById(R.id.pure_clock_time)
+        pureClockSep = findViewById(R.id.pure_clock_sep)
+        pureClockDate = findViewById(R.id.pure_clock_date)
+        pureClockSub = findViewById(R.id.pure_clock_sub)
         btnToggleCards = findViewById(R.id.btn_toggle_cards)
         musicCard = findViewById(R.id.music_card)
         infoCapsule = findViewById(R.id.info_capsule)
@@ -138,12 +150,16 @@ class IcocaProjectionActivity : AppCompatActivity() {
         updateClockAndDate()
 
         val prefs = getSharedPreferences("netas_ui", Context.MODE_PRIVATE)
-        cardsVisible = prefs.getBoolean("show_top_cards", true)
-        applyCardsVisibility()
+        topCardMode = if (prefs.contains("top_card_mode")) {
+            prefs.getInt("top_card_mode", MODE_DUAL).coerceIn(MODE_DUAL, MODE_HIDDEN)
+        } else {
+            if (prefs.getBoolean("show_top_cards", true)) MODE_DUAL else MODE_HIDDEN
+        }
+        applyTopCardMode()
         btnToggleCards?.setOnClickListener {
-            cardsVisible = !cardsVisible
-            prefs.edit().putBoolean("show_top_cards", cardsVisible).apply()
-            applyCardsVisibility()
+            topCardMode = (topCardMode + 1) % 3
+            prefs.edit().putInt("top_card_mode", topCardMode).apply()
+            applyTopCardMode()
         }
 
         // Media controls -> direct ICCOA key events to phone
@@ -252,9 +268,14 @@ class IcocaProjectionActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyCardsVisibility() {
-        topCardsContainer?.visibility = if (cardsVisible) View.VISIBLE else View.INVISIBLE
-        btnToggleCards?.text = if (cardsVisible) "隐藏卡片" else "显示卡片"
+    private fun applyTopCardMode() {
+        topCardsContainer?.visibility = if (topCardMode == MODE_DUAL) View.VISIBLE else View.GONE
+        pureClockContainer?.visibility = if (topCardMode == MODE_CLOCK) View.VISIBLE else View.GONE
+        btnToggleCards?.text = when (topCardMode) {
+            MODE_DUAL -> "⇄ 双卡模式"
+            MODE_CLOCK -> "⇄ 纯净时钟"
+            else -> "⇄ 纯净壁纸"
+        }
     }
 
     private fun setupCoverRounding() {
@@ -368,10 +389,19 @@ class IcocaProjectionActivity : AppCompatActivity() {
         val mm = cal.get(Calendar.MINUTE)
         val month = cal.get(Calendar.MONTH) + 1
         val day = cal.get(Calendar.DAY_OF_MONTH)
-        clockTime?.text = String.format(Locale.US, "%02d:%02d", hh, mm)
-        clockSub?.text = "${ChineseLunar.formatWeekday(cal)} · NETA S"
-        dateSolar?.text = "${month}月${day}日"
-        dateLunar?.text = ChineseLunar.formatLunar(cal.timeInMillis)
+        val timeStr = String.format(Locale.US, "%02d:%02d", hh, mm)
+        val weekday = ChineseLunar.formatWeekday(cal)
+        val solar = "${month}月${day}日"
+        val lunar = ChineseLunar.formatLunar(cal.timeInMillis)
+
+        clockTime?.text = timeStr
+        clockSub?.text = "$weekday · NETA S"
+        dateSolar?.text = solar
+        dateLunar?.text = lunar
+
+        pureClockTime?.text = timeStr
+        pureClockDate?.text = "$solar · $weekday"
+        pureClockSub?.text = "$lunar · NETA S"
     }
 
     private fun applyCardTheme(isLight: Boolean) {
@@ -389,6 +419,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         }
         musicCard?.background = makeGlass()
         infoCapsule?.background = makeGlass()
+        pureClockCard?.background = makeGlass()
 
         val primaryText = if (isLight) Color.argb(235, 20, 26, 52) else Color.argb(235, 255, 255, 255)
         val secondaryText = if (isLight) Color.argb(158, 28, 36, 66) else Color.argb(168, 226, 232, 248)
@@ -401,8 +432,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
         clockSub?.setTextColor(secondaryText)
         dateSolar?.setTextColor(primaryText)
         dateLunar?.setTextColor(secondaryText)
+        pureClockTime?.setTextColor(primaryText)
+        pureClockDate?.setTextColor(primaryText)
+        pureClockSub?.setTextColor(secondaryText)
         btnToggleCards?.setTextColor(secondaryText)
         infoSep?.setBackgroundColor(sepColor)
+        pureClockSep?.setBackgroundColor(sepColor)
 
         val secBtnBg = if (isLight) Color.argb(102, 255, 255, 255) else Color.argb(40, 255, 255, 255)
         val playBtnBg = if (isLight) Color.argb(224, 24, 30, 56) else Color.argb(230, 255, 255, 255)
@@ -505,11 +540,22 @@ class IcocaProjectionActivity : AppCompatActivity() {
             clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
             dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 48f * s)
             dateLunar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
+            pureClockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 108f * s)
+            pureClockDate?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 46f * s)
+            pureClockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
             btnToggleCards?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
 
             infoSep?.let { sep ->
                 val slp = sep.layoutParams
                 val targetH = px(96f)
+                if (slp.height != targetH) {
+                    slp.height = targetH
+                    sep.layoutParams = slp
+                }
+            }
+            pureClockSep?.let { sep ->
+                val slp = sep.layoutParams
+                val targetH = px(112f)
                 if (slp.height != targetH) {
                     slp.height = targetH
                     sep.layoutParams = slp
@@ -614,6 +660,10 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val MODE_DUAL = 0
+        private const val MODE_CLOCK = 1
+        private const val MODE_HIDDEN = 2
+
         @Volatile
         var isForeground: Boolean = false
             private set

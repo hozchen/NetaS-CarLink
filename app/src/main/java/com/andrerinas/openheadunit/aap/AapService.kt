@@ -1409,7 +1409,6 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     private fun registerReceivers() {
-        usbReceiver = UsbReceiver(this)
         ContextCompat.registerReceiver(
             this, nightModeUpdateReceiver,
             IntentFilter(ACTION_REQUEST_NIGHT_MODE_UPDATE),
@@ -1420,11 +1419,16 @@ class AapService : Service(), UsbReceiver.Listener {
             IntentFilter(ACTION_REFRESH_SENSORS).apply { addAction(ACTION_RESTART_AUDIO) },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        ContextCompat.registerReceiver(
-            this, usbReceiver,
-            UsbReceiver.createFilter(),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        if (!BuildConfig.ICCOA_ONLY) {
+            usbReceiver = UsbReceiver(this)
+            ContextCompat.registerReceiver(
+                this, usbReceiver,
+                UsbReceiver.createFilter(),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } else {
+            AppLog.i("AapService: ICCOA-only build — skipping USB receiver registration; the ICCOA SDK owns USB.")
+        }
         // Runtime-registered MEDIA_BUTTON receiver.
         // Unlike manifest-registered receivers, runtime receivers bypass the
         // Android 8+ implicit broadcast restriction. This is the primary mechanism
@@ -2074,6 +2078,7 @@ class AapService : Service(), UsbReceiver.Listener {
     // -------------------------------------------------------------------------
 
     override fun onUsbAttach(device: UsbDevice) {
+        if (BuildConfig.ICCOA_ONLY) return
         if (!UsbDeviceCompat.isAndroidDevice(device)) {
             AppLog.i("Ignoring non-Android USB device attached in service (VID: ${device.vendorId}): ${device.deviceName}")
             return
@@ -2112,6 +2117,7 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     override fun onUsbAccessoryDetach() {
+        if (BuildConfig.ICCOA_ONLY) return
         AppLog.i("USB Accessory detached. This might be a transient state (e.g., 100% battery). Attempting to re-sync...")
         userExitedAA = false
         if (commManager.isConnected) {
@@ -2127,6 +2133,7 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     override fun onUsbPermission(granted: Boolean, connect: Boolean, device: UsbDevice) {
+        if (BuildConfig.ICCOA_ONLY) return
         if (!UsbDeviceCompat.isAndroidDevice(device)) {
             AppLog.i("Ignoring USB permission callback for non-Android device (VID: ${device.vendorId}): ${device.deviceName}")
             return
@@ -2227,6 +2234,7 @@ class AapService : Service(), UsbReceiver.Listener {
      *              for the startup scan in [onCreate].
      */
     private fun checkAlreadyConnectedUsb(force: Boolean = false) {
+        if (BuildConfig.ICCOA_ONLY) return
         val settings = App.provide(this).settings
         val lastSession = settings.autoConnectLastSession
         val singleUsb = settings.autoConnectSingleUsbDevice

@@ -207,7 +207,76 @@
         </LinearLayout>
         </LinearLayout>
 
-        <!-- Subtle toggle button in top-right corner to show/hide top cards -->
+        <!-- Mode 1: Pure Large Clock Card (centered, shown when mode == CLOCK_ONLY) -->
+        <LinearLayout
+            android:id="@+id/pure_clock_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp"
+            android:paddingTop="20dp"
+            android:paddingBottom="20dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/pure_clock_card"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:paddingStart="36dp"
+                android:paddingEnd="36dp">
+
+                <TextView
+                    android:id="@+id/pure_clock_time"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00"
+                    android:textSize="52sp"
+                    android:textStyle="bold"
+                    android:textColor="#E0161C36"
+                    android:singleLine="true" />
+
+                <View
+                    android:id="@+id/pure_clock_sep"
+                    android:layout_width="1dp"
+                    android:layout_height="64dp"
+                    android:layout_marginStart="32dp"
+                    android:layout_marginEnd="32dp"
+                    android:background="#291C2442" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:gravity="start">
+
+                    <TextView
+                        android:id="@+id/pure_clock_date"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="11月29日 · 周日"
+                        android:textSize="28sp"
+                        android:textStyle="bold"
+                        android:textColor="#E0161C36"
+                        android:singleLine="true" />
+
+                    <TextView
+                        android:id="@+id/pure_clock_sub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="农历十月二十 · NETA S"
+                        android:textSize="16sp"
+                        android:textColor="#941C2442"
+                        android:singleLine="true" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Subtle mode-switch button in top-right corner -->
         <TextView
             android:id="@+id/btn_toggle_cards"
             android:layout_width="wrap_content"
@@ -219,9 +288,9 @@
             android:paddingEnd="12dp"
             android:paddingTop="4dp"
             android:paddingBottom="4dp"
-            android:text="隐藏卡片"
+            android:text="⇄ 双卡模式"
             android:textSize="12sp"
-            android:alpha="0.55"
+            android:alpha="0.60"
             android:textColor="#FFFFFFFF" />
     </FrameLayout>
 

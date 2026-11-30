@@ -872,6 +872,13 @@ class MainActivity : BaseActivity() {
 
         if (isLauncherTap) {
             AppLog.i("App launched by user tap (referrer: ${referrer ?: "none"})")
+            if (App.provide(this).icocaBridge.state.value.phase == IcocaLinkState.Phase.Connected
+                && !IcocaProjectionActivity.isForeground
+            ) {
+                AppLog.i("ICCOA: launcher tap while connected — returning to projection")
+                icocaProjectionOpened = true
+                startActivity(IcocaProjectionActivity.intent(this))
+            }
         } else if (referrer != null) {
             AppLog.i("App launched by third party: $referrer (action: ${intent?.action})")
         } else {

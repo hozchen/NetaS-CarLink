@@ -27,17 +27,27 @@
             android:paddingBottom="20dp">
 
         <!-- Left: Phone-only ICCOA Music Player -->
-        <LinearLayout
+        <FrameLayout
             android:id="@+id/music_card"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1.55"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingStart="18dp"
-            android:paddingEnd="18dp"
-            android:paddingTop="14dp"
-            android:paddingBottom="14dp">
+            android:clipToOutline="true">
+
+            <com.andrerinas.openheadunit.icoca.MusicParticleWaveView
+                android:id="@+id/music_particle_wave"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="14dp">
 
             <ImageView
                 android:id="@+id/music_cover"
@@ -62,7 +72,8 @@
                     android:text="● 手机播放源"
                     android:textSize="11sp"
                     android:textColor="#9918203E"
-                    android:singleLine="true" />
+                    android:singleLine="true"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/music_title"
@@ -126,7 +137,8 @@
                     android:src="@drawable/ic_media_next"
                     android:contentDescription="下一曲" />
             </LinearLayout>
-        </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
 
         <View
             android:layout_width="16dp"
@@ -164,7 +176,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="周日 · NETA S"
+                    android:text="周日"
                     android:textSize="13sp"
                     android:textColor="#941C2442"
                     android:singleLine="true" />
@@ -268,7 +280,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="农历十月二十 · NETA S"
+                        android:text="农历十月二十"
                         android:textSize="16sp"
                         android:textColor="#941C2442"
                         android:singleLine="true" />
@@ -276,22 +288,22 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Subtle mode-switch button in top-right corner -->
+        <!-- Transient mode-switch toast pill (shown briefly on horizontal swipe) -->
         <TextView
             android:id="@+id/btn_toggle_cards"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|end"
-            android:layout_marginTop="6dp"
-            android:layout_marginEnd="14dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp"
-            android:text="⇄ 双卡模式"
-            android:textSize="12sp"
-            android:alpha="0.60"
-            android:textColor="#FFFFFFFF" />
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="10dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="双卡模式"
+            android:textSize="13sp"
+            android:alpha="0.85"
+            android:textColor="#FFFFFFFF"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- 2:1 Samsung CarLink projection container, flat edges with feathered top/bottom blend -->
@@ -337,9 +349,10 @@
             android:layout_height="44dp"
             android:layout_gravity="top|end"
             android:layout_margin="10dp"
-            android:alpha="0.45"
+            android:alpha="0.90"
             android:text="@string/shortcut_disconnect_title"
-            android:textColor="#FFFFFFFF" />
+            android:textColor="#FFFFFFFF"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- Bottom clearance (40dp) right past Neta S card bottom rounded corners -->

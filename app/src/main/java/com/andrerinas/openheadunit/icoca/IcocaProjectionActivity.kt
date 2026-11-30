@@ -62,6 +62,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var hintView: View? = null
     private var projectionContainer: FrameLayout? = null
     private var rootView: View? = null
+    private val ambientDrawable = AmbientMeshDrawable()
+    private var lastBaseTopColor: Int = Color.rgb(24, 29, 42)
+    private var lastBaseBotColor: Int = Color.rgb(16, 20, 28)
 
     // Top-zone multi-mode views (MODE_DUAL / MODE_CLOCK / MODE_HIDDEN)
     private var topCardsContainer: View? = null
@@ -74,6 +77,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var btnToggleCards: TextView? = null
     private var topCardMode: Int = MODE_DUAL
     private var musicCard: View? = null
+    private var musicParticleWave: MusicParticleWaveView? = null
     private var infoCapsule: View? = null
     private var musicCover: ImageView? = null
     private var musicSource: TextView? = null
@@ -131,6 +135,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         pureClockSub = findViewById(R.id.pure_clock_sub)
         btnToggleCards = findViewById(R.id.btn_toggle_cards)
         musicCard = findViewById(R.id.music_card)
+        musicParticleWave = findViewById(R.id.music_particle_wave)
         infoCapsule = findViewById(R.id.info_capsule)
         musicCover = findViewById(R.id.music_cover)
         musicSource = findViewById(R.id.music_source)
@@ -156,10 +161,85 @@ class IcocaProjectionActivity : AppCompatActivity() {
             if (prefs.getBoolean("show_top_cards", true)) MODE_DUAL else MODE_HIDDEN
         }
         applyTopCardMode()
-        btnToggleCards?.setOnClickListener {
-            topCardMode = (topCardMode + 1) % 3
-            prefs.edit().putInt("top_card_mode", topCardMode).apply()
-            applyTopCardMode()
+
+        // Transient hints & gesture controls: keep screen free of permanent text buttons
+        val disconnectBtn = findViewById<View>(R.id.icoca_disconnect)
+        val hideModeHintRunnable = Runnable {
+            btnToggleCards?.animate()?.alpha(0f)?.setDuration(250)?.withEndAction {
+                btnToggleCards?.visibility = View.GONE
+            }?.start()
+        }
+        val hideDisconnectRunnable = Runnable {
+            disconnectBtn?.animate()?.alpha(0f)?.setDuration(250)?.withEndAction {
+                disconnectBtn.visibility = View.GONE
+            }?.start()
+        }
+        fun flashModeHint() {
+            val tv = btnToggleCards ?: return
+            tv.removeCallbacks(hideModeHintRunnable)
+            tv.animate().cancel()
+            tv.alpha = 0f
+            tv.visibility = View.VISIBLE
+            tv.animate().alpha(0.85f).setDuration(150).start()
+            tv.postDelayed(hideModeHintRunnable, 1200)
+        }
+        fun showDisconnectBriefly() {
+            val btn = disconnectBtn ?: return
+            btn.removeCallbacks(hideDisconnectRunnable)
+            btn.animate().cancel()
+            btn.alpha = 0f
+            btn.visibility = View.VISIBLE
+            btn.animate().alpha(0.92f).setDuration(180).start()
+            btn.postDelayed(hideDisconnectRunnable, 3500)
+        }
+        fun hideDisconnectNow() {
+            val btn = disconnectBtn ?: return
+            btn.removeCallbacks(hideDisconnectRunnable)
+            if (btn.visibility == View.VISIBLE) {
+                hideDisconnectRunnable.run()
+            }
+        }
+
+        val topGestureDetector = android.view.GestureDetector(
+            this,
+            object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    ambientLocked = false
+                    sampleAmbientOnce()
+                    return true
+                }
+
+                override fun onFling(
+                    e1: MotionEvent?,
+                    e2: MotionEvent,
+                    velocityX: Float,
+                    velocityY: Float,
+                ): Boolean {
+                    val start = e1 ?: return false
+                    val dx = e2.x - start.x
+                    val dy = e2.y - start.y
+                    val minSwipe = 80f
+                    if (kotlin.math.abs(dx) > kotlin.math.abs(dy) && kotlin.math.abs(dx) > minSwipe) {
+                        // Horizontal swipe: cycle top card mode
+                        topCardMode = if (dx < 0) (topCardMode + 1) % 3 else (topCardMode + 2) % 3
+                        prefs.edit().putInt("top_card_mode", topCardMode).apply()
+                        applyTopCardMode()
+                        flashModeHint()
+                        return true
+                    } else if (kotlin.math.abs(dy) > minSwipe) {
+                        // Swipe down: reveal disconnect button; swipe up: hide it
+                        if (dy > 0) showDisconnectBriefly() else hideDisconnectNow()
+                        return true
+                    }
+                    return false
+                }
+            },
+        )
+        topZone?.setOnTouchListener { _, event ->
+            topGestureDetector.onTouchEvent(event)
+            true
         }
 
         // Media controls -> direct ICCOA key events to phone
@@ -176,6 +256,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             }
             bridge.sendMediaKey(key)
             localPlaying = !localPlaying
+            musicParticleWave?.setPlaying(localPlaying)
             btnPlayPause?.setImageResource(
                 if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
             )
@@ -184,13 +265,11 @@ class IcocaProjectionActivity : AppCompatActivity() {
             bridge.sendMediaKey(UCarCommon.KeyCodeType.KEY_CODE_MEDIA_NEXT)
         }
 
-        // Tap top/bottom ambient area to manually re-sample after changing phone wallpaper
-        val resampleClick = View.OnClickListener {
+        // Tap bottom ambient area to manually re-sample after changing phone wallpaper
+        bottomSpacer?.setOnClickListener {
             ambientLocked = false
             sampleAmbientOnce()
         }
-        topZone?.setOnClickListener(resampleClick)
-        bottomSpacer?.setOnClickListener(resampleClick)
 
         rootView?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             updateSplitLayout(v.width, v.height)
@@ -297,6 +376,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             musicTitle?.text = "暂无播放"
             musicArtist?.text = "等待手机音乐"
             btnPlayPause?.setImageResource(R.drawable.ic_media_play)
+            musicParticleWave?.setPlaying(false)
             resetCover()
             return
         }
@@ -323,6 +403,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         btnPlayPause?.setImageResource(
             if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
         )
+        musicParticleWave?.setPlaying(localPlaying)
 
         val coverBytes = info.cover
         if (coverBytes == null || coverBytes.isEmpty()) {
@@ -395,49 +476,81 @@ class IcocaProjectionActivity : AppCompatActivity() {
         val lunar = ChineseLunar.formatLunar(cal.timeInMillis)
 
         clockTime?.text = timeStr
-        clockSub?.text = "$weekday · NETA S"
+        clockSub?.text = weekday
         dateSolar?.text = solar
         dateLunar?.text = lunar
 
         pureClockTime?.text = timeStr
         pureClockDate?.text = "$solar · $weekday"
-        pureClockSub?.text = "$lunar · NETA S"
+        pureClockSub?.text = lunar
+    }
+
+    private fun deriveAccentColor(baseColor: Int, isLight: Boolean): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(baseColor, hsv)
+        hsv[1] = (hsv[1] * 1.45f).coerceIn(0.45f, 0.85f)
+        hsv[2] = if (isLight) hsv[2].coerceIn(0.35f, 0.58f) else hsv[2].coerceIn(0.75f, 0.96f)
+        return Color.HSVToColor(hsv)
     }
 
     private fun applyCardTheme(isLight: Boolean) {
         isLightAmbient = isLight
         val cardRadius = dpToPx(22f)
-        val cardBgColor = if (isLight) Color.argb(96, 255, 255, 255) else Color.argb(64, 0, 0, 0)
-        val cardStrokeColor = if (isLight) Color.argb(148, 255, 255, 255) else Color.argb(46, 255, 255, 255)
-        val strokePx = dpToPx(1f).toInt().coerceAtLeast(1)
+        val accent = deriveAccentColor(lastBaseTopColor, isLight)
+        val ar = Color.red(accent)
+        val ag = Color.green(accent)
+        val ab = Color.blue(accent)
 
-        fun makeGlass(): GradientDrawable = GradientDrawable().apply {
+        // Deep layered glass gradient with subtle accent tint & elevated shadow
+        val cardTopBg = if (isLight) {
+            Color.argb(156, 255, 255, 255)
+        } else {
+            Color.argb(128, (ar * 0.22f + 14).toInt(), (ag * 0.22f + 16).toInt(), (ab * 0.22f + 24).toInt())
+        }
+        val cardBotBg = if (isLight) {
+            Color.argb(112, (ar * 0.16f + 218).toInt(), (ag * 0.16f + 220).toInt(), (ab * 0.16f + 230).toInt())
+        } else {
+            Color.argb(168, 8, 10, 18)
+        }
+        val cardStrokeColor = if (isLight) {
+            Color.argb(185, 255, 255, 255)
+        } else {
+            Color.argb(92, (ar * 0.55f + 115).toInt(), (ag * 0.55f + 115).toInt(), (ab * 0.55f + 115).toInt())
+        }
+        val strokePx = dpToPx(1.25f).toInt().coerceAtLeast(1)
+        val elevPx = dpToPx(14f)
+
+        fun makeGlass(): GradientDrawable = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(cardTopBg, cardBotBg),
+        ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = cardRadius
-            setColor(cardBgColor)
             setStroke(strokePx, cardStrokeColor)
         }
-        musicCard?.background = makeGlass()
-        infoCapsule?.background = makeGlass()
-        pureClockCard?.background = makeGlass()
+        listOf(musicCard, infoCapsule, pureClockCard).forEach { card ->
+            card?.background = makeGlass()
+            card?.elevation = elevPx
+        }
 
-        val primaryText = if (isLight) Color.argb(235, 20, 26, 52) else Color.argb(235, 255, 255, 255)
-        val secondaryText = if (isLight) Color.argb(158, 28, 36, 66) else Color.argb(168, 226, 232, 248)
-        val sepColor = if (isLight) Color.argb(42, 28, 36, 66) else Color.argb(46, 255, 255, 255)
+        val primaryText = if (isLight) Color.argb(242, 18, 24, 48) else Color.argb(245, 255, 255, 255)
+        val secondaryText = if (isLight) Color.argb(176, 28, 36, 66) else Color.argb(184, 226, 232, 248)
+        val accentSepColor = Color.argb(if (isLight) 120 else 145, ar, ag, ab)
 
         musicTitle?.setTextColor(primaryText)
         musicArtist?.setTextColor(secondaryText)
-        musicSource?.setTextColor(secondaryText)
+        musicSource?.setTextColor(accent)
         clockTime?.setTextColor(primaryText)
-        clockSub?.setTextColor(secondaryText)
+        clockSub?.setTextColor(accent)
         dateSolar?.setTextColor(primaryText)
         dateLunar?.setTextColor(secondaryText)
         pureClockTime?.setTextColor(primaryText)
         pureClockDate?.setTextColor(primaryText)
-        pureClockSub?.setTextColor(secondaryText)
+        pureClockSub?.setTextColor(accent)
         btnToggleCards?.setTextColor(secondaryText)
-        infoSep?.setBackgroundColor(sepColor)
-        pureClockSep?.setBackgroundColor(sepColor)
+        infoSep?.setBackgroundColor(accentSepColor)
+        pureClockSep?.setBackgroundColor(accentSepColor)
+        musicParticleWave?.setAccentColor(accent)
 
         val secBtnBg = if (isLight) Color.argb(102, 255, 255, 255) else Color.argb(40, 255, 255, 255)
         val playBtnBg = if (isLight) Color.argb(224, 24, 30, 56) else Color.argb(230, 255, 255, 255)
@@ -471,10 +584,17 @@ class IcocaProjectionActivity : AppCompatActivity() {
             // Avoid locking onto an all-black frame before CarLink finishes rendering
             if (isNearlyBlack(topColor) && isNearlyBlack(botColor)) return
 
-            rootView?.background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(topColor, topColor, botColor, botColor),
-            )
+            val leftAccent = averageRegion(bmp, 2, 0, 22, 10)
+            val rightAccent = averageRegion(bmp, 42, 0, 62, 10)
+            val midAccent = averageRegion(bmp, 20, 22, 44, 32)
+            lastBaseTopColor = topColor
+            lastBaseBotColor = botColor
+
+            if (rootView?.background !== ambientDrawable) {
+                rootView?.background = ambientDrawable
+            }
+            ambientDrawable.animateToColors(topColor, botColor, leftAccent, rightAccent, midAccent)
+            ambientDrawable.startDrift()
             seamTop?.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(topColor, Color.argb(0, Color.red(topColor), Color.green(topColor), Color.blue(topColor))),
@@ -644,7 +764,20 @@ class IcocaProjectionActivity : AppCompatActivity() {
         if (hasFocus) applySystemUiMode()
     }
 
+    override fun onResume() {
+        super.onResume()
+        ambientDrawable.startDrift()
+        musicParticleWave?.startAnimation()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ambientDrawable.pauseDrift()
+        musicParticleWave?.stopAnimation()
+    }
+
     override fun onDestroy() {
+        ambientDrawable.release()
         uiHandler.removeCallbacks(ticker)
         coverDecodeJob?.cancel()
         val old = currentCoverBitmap

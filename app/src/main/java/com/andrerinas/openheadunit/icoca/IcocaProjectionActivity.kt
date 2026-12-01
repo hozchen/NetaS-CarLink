@@ -78,6 +78,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var topCardMode: Int = MODE_DUAL
     private var musicCard: View? = null
     private var musicParticleWave: MusicParticleWaveView? = null
+    private var driveCard: View? = null
+    private var driveSpeed: TextView? = null
+    private var driveUnit: TextView? = null
+    private var driveDuration: TextView? = null
+    private var driveMeta: TextView? = null
+    private var driveSep: View? = null
     private var infoCapsule: View? = null
     private var musicCover: ImageView? = null
     private var musicSource: TextView? = null
@@ -136,6 +142,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
         btnToggleCards = findViewById(R.id.btn_toggle_cards)
         musicCard = findViewById(R.id.music_card)
         musicParticleWave = findViewById(R.id.music_particle_wave)
+        driveCard = findViewById(R.id.drive_card)
+        driveSpeed = findViewById(R.id.drive_speed)
+        driveUnit = findViewById(R.id.drive_unit)
+        driveDuration = findViewById(R.id.drive_duration)
+        driveMeta = findViewById(R.id.drive_meta)
+        driveSep = findViewById(R.id.drive_sep)
         infoCapsule = findViewById(R.id.info_capsule)
         musicCover = findViewById(R.id.music_cover)
         musicSource = findViewById(R.id.music_source)
@@ -257,9 +269,13 @@ class IcocaProjectionActivity : AppCompatActivity() {
             bridge.sendMediaKey(key)
             localPlaying = !localPlaying
             musicParticleWave?.setPlaying(localPlaying)
+            animateCoverPlayState(localPlaying)
             btnPlayPause?.setImageResource(
                 if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
             )
+        }
+        musicCover?.setOnClickListener {
+            btnPlayPause?.performClick()
         }
         btnNext?.setOnClickListener {
             bridge.sendMediaKey(UCarCommon.KeyCodeType.KEY_CODE_MEDIA_NEXT)
@@ -357,6 +373,18 @@ class IcocaProjectionActivity : AppCompatActivity() {
         }
     }
 
+    private fun animateCoverPlayState(isPlaying: Boolean) {
+        val cover = musicCover ?: return
+        val targetScale = if (isPlaying) 1.0f else 0.90f
+        val targetAlpha = if (isPlaying) 1.0f else 0.78f
+        cover.animate()
+            .scaleX(targetScale)
+            .scaleY(targetScale)
+            .alpha(targetAlpha)
+            .setDuration(260L)
+            .start()
+    }
+
     private fun setupCoverRounding() {
         val cover = musicCover ?: return
         val radiusPx = dpToPx(14f)
@@ -372,14 +400,15 @@ class IcocaProjectionActivity : AppCompatActivity() {
         if (info == null || info.isDestroyed) {
             localPlaying = false
             lastTitle = null
-            musicSource?.text = "● 手机播放源"
-            musicTitle?.text = "暂无播放"
-            musicArtist?.text = "等待手机音乐"
-            btnPlayPause?.setImageResource(R.drawable.ic_media_play)
+            musicCard?.visibility = View.GONE
+            findViewById<View>(R.id.music_drive_gap)?.visibility = View.GONE
             musicParticleWave?.setPlaying(false)
             resetCover()
+            updateDriveDuration()
             return
         }
+        musicCard?.visibility = View.VISIBLE
+        findViewById<View>(R.id.music_drive_gap)?.visibility = View.VISIBLE
 
         val title = info.title?.takeIf { it.isNotBlank() } ?: "未知曲目"
         val artist = listOfNotNull(
@@ -404,10 +433,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
             if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
         )
         musicParticleWave?.setPlaying(localPlaying)
+        animateCoverPlayState(localPlaying)
 
-        val coverBytes = info.cover
+        val coverBytes = info.cover?.takeIf { it.isNotEmpty() }
+            ?: App.provide(this).icocaBridge.getCachedCover(title)
         if (coverBytes == null || coverBytes.isEmpty()) {
-            resetCover()
+            if (title != lastTitle) resetCover()
         } else {
             val key = (coverBytes.size.toLong() shl 32) or (Arrays.hashCode(coverBytes).toLong() and 0xFFFFFFFFL)
             if (key != lastCoverKey) {
@@ -528,7 +559,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             cornerRadius = cardRadius
             setStroke(strokePx, cardStrokeColor)
         }
-        listOf(musicCard, infoCapsule, pureClockCard).forEach { card ->
+        listOf(musicCard, driveCard, infoCapsule, pureClockCard).forEach { card ->
             card?.background = makeGlass()
             card?.elevation = elevPx
         }
@@ -540,6 +571,11 @@ class IcocaProjectionActivity : AppCompatActivity() {
         musicTitle?.setTextColor(primaryText)
         musicArtist?.setTextColor(secondaryText)
         musicSource?.setTextColor(accent)
+        driveSpeed?.setTextColor(primaryText)
+        driveUnit?.setTextColor(accent)
+        driveDuration?.setTextColor(primaryText)
+        driveMeta?.setTextColor(secondaryText)
+        driveSep?.setBackgroundColor(accentSepColor)
         clockTime?.setTextColor(primaryText)
         clockSub?.setTextColor(accent)
         dateSolar?.setTextColor(primaryText)
@@ -764,16 +800,64 @@ class IcocaProjectionActivity : AppCompatActivity() {
         if (hasFocus) applySystemUiMode()
     }
 
+    private val sessionStartElapsedMs: Long = android.os.SystemClock.elapsedRealtime()
+    private var gpsListener: android.location.LocationListener? = null
+
+    private fun updateDriveDuration() {
+        val mins = ((android.os.SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 60_000L).coerceAtLeast(0L)
+        driveDuration?.text = if (mins < 60L) "本次行驶 ${mins} 分钟" else "本次行驶 ${mins / 60}h ${mins % 60}m"
+    }
+
+    private fun startGpsTelemetry() {
+        updateDriveDuration()
+        if (gpsListener != null) return
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return
+            val listener = android.location.LocationListener { loc ->
+                val kmh = Math.round((loc.speed * 3.6f).coerceAtLeast(0f))
+                driveSpeed?.text = kmh.toString()
+                val alt = if (loc.hasAltitude()) "海拔 ${Math.round(loc.altitude)}m" else null
+                val dir = if (loc.hasBearing()) formatBearing(loc.bearing) else null
+                driveMeta?.text = listOfNotNull(alt, dir).joinToString(" · ").ifEmpty { "GPS 已定位" }
+                updateDriveDuration()
+            }
+            gpsListener = listener
+            if (lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER, 1000L, 2f, listener)
+            }
+            lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)?.let { listener.onLocationChanged(it) }
+        } catch (_: Throwable) {
+            driveMeta?.text = "安全驾驶"
+        }
+    }
+
+    private fun stopGpsTelemetry() {
+        val l = gpsListener ?: return
+        gpsListener = null
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+            lm?.removeUpdates(l)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun formatBearing(deg: Float): String {
+        val dirs = arrayOf("北", "东北", "东", "东南", "南", "西南", "西", "西北")
+        return dirs[((Math.round(deg / 45f) % 8) + 8) % 8]
+    }
+
     override fun onResume() {
         super.onResume()
         ambientDrawable.startDrift()
         musicParticleWave?.startAnimation()
+        startGpsTelemetry()
     }
 
     override fun onPause() {
         super.onPause()
         ambientDrawable.pauseDrift()
         musicParticleWave?.stopAnimation()
+        stopGpsTelemetry()
     }
 
     override fun onDestroy() {

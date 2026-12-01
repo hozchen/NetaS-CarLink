@@ -201,7 +201,31 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
         _navigation.value = info
     }
 
+    @Volatile
+    private var cachedCoverTrackKey: String? = null
+    @Volatile
+    private var cachedCoverBytes: ByteArray? = null
+
+    fun getCachedCover(title: String?): ByteArray? {
+        val key = title?.takeIf { it.isNotBlank() } ?: return null
+        return if (key == cachedCoverTrackKey) cachedCoverBytes else null
+    }
+
     override fun onMusic(info: UCarCommon.MusicInfo?) {
+        if (info == null || info.isDestroyed) {
+            cachedCoverTrackKey = null
+            cachedCoverBytes = null
+        } else {
+            val key = info.title?.takeIf { it.isNotBlank() }
+            val bytes = info.cover
+            if (key != null && bytes != null && bytes.isNotEmpty()) {
+                cachedCoverTrackKey = key
+                cachedCoverBytes = bytes
+            } else if (key != null && key != cachedCoverTrackKey) {
+                cachedCoverTrackKey = key
+                cachedCoverBytes = null
+            }
+        }
         _music.value = info
     }
 

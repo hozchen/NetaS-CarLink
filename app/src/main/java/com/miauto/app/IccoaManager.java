@@ -724,11 +724,11 @@ public class IccoaManager {
             final int focusGain;
             final int streamType;
             if (type == UCarCommon.AudioType.STREAM_TTS) {
-                // 导航/TTS 走独立导航通道 + MAY_DUCK，避免被音乐流抢占或顶掉
+                // 导航/TTS 走独立导航通道 + MAY_DUCK + STREAM_NOTIFICATION，避免与音乐流抢焦点
                 usage = android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE;
                 contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
                 focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
-                streamType = android.media.AudioManager.STREAM_MUSIC;
+                streamType = android.media.AudioManager.STREAM_NOTIFICATION;
             } else if (type == UCarCommon.AudioType.STREAM_CAST_MUSIC) {
                 usage = android.media.AudioAttributes.USAGE_MEDIA;
                 contentType = android.media.AudioAttributes.CONTENT_TYPE_MUSIC;
@@ -763,12 +763,20 @@ public class IccoaManager {
                     .setUsage(usage)
                     .setContentType(contentType)
                     .build();
-            return new UCarCommon.AudioAttributes() {
-                @Override public android.media.AudioAttributes getAudioAttributes() { return attrs; }
-                @Override public android.media.AudioAttributes getAudioFocusAudioAttributes() { return attrs; }
-                @Override public int getFocusGain() { return focusGain; }
-                @Override public int getStreamType() { return streamType; }
-            };
+            // 真实 icar-sdk.dex 的 UCarCommon.AudioAttributes 只有带参构造器（无无参构造器），
+            // 必须通过反射构造真实实例，否则运行时抛 NoSuchMethodError 被 SDK 吞掉并回退默认流。
+            try {
+                java.lang.reflect.Constructor<UCarCommon.AudioAttributes> ctor =
+                        UCarCommon.AudioAttributes.class.getConstructor(
+                                android.media.AudioAttributes.class,
+                                android.media.AudioAttributes.class,
+                                int.class,
+                                int.class);
+                return ctor.newInstance(attrs, attrs, focusGain, streamType);
+            } catch (Throwable t) {
+                log("getAudioAttributesByType 反射构造失败: " + t);
+                return null;
+            }
         }
     };
 

@@ -265,6 +265,29 @@ class AapService : Service(), UsbReceiver.Listener {
         override fun onReceive(context: Context, intent: Intent) {
             if (Intent.ACTION_MEDIA_BUTTON == intent.action) {
                 AppLog.i("Runtime MEDIA_BUTTON receiver fired")
+                if (BuildConfig.ICCOA_ONLY) {
+                    @Suppress("DEPRECATION")
+                    val ev = intent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                    if (ev != null && ev.action == android.view.KeyEvent.ACTION_DOWN) {
+                        val ucarKey = when (ev.keyCode) {
+                            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_NEXT
+                            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PREVIOUS
+                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PLAY
+                            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PAUSE
+                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                                val playing = App.provide(context).icocaBridge.music.value?.isPlaying == true
+                                if (playing) com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PAUSE
+                                else com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PLAY
+                            }
+                            else -> null
+                        }
+                        if (ucarKey != null) {
+                            AppLog.i("ICCOA: forwarding steering MEDIA_BUTTON keyCode=${ev.keyCode} -> $ucarKey")
+                            App.provide(context).icocaBridge.sendMediaKey(ucarKey)
+                            return
+                        }
+                    }
+                }
                 safeMediaSessionCall {
                     MediaButtonReceiver.handleIntent(it, intent)
                 }

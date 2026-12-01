@@ -772,7 +772,9 @@ public class IccoaManager {
                                 android.media.AudioAttributes.class,
                                 int.class,
                                 int.class);
-                return ctor.newInstance(attrs, attrs, focusGain, streamType);
+                UCarCommon.AudioAttributes built = ctor.newInstance(attrs, attrs, focusGain, streamType);
+                log("getAudioAttributesByType " + type + " -> usage=" + usage + " focusGain=" + focusGain + " stream=" + streamType);
+                return built;
             } catch (Throwable t) {
                 log("getAudioAttributesByType 反射构造失败: " + t);
                 return null;
@@ -789,6 +791,46 @@ public class IccoaManager {
             return down || up;
         } catch (Throwable t) {
             log("sendMediaKey 异常: " + t.getMessage());
+            return false;
+        }
+    }
+
+    private java.lang.reflect.Constructor<UCarCommon.GPSInfo> gpsInfoCtor;
+    private boolean gpsCtorFailed = false;
+
+    /**
+     * 将车机高精度 GPS 定位实时注入手机端 ICCOA CarLink（解决手机放在盖子里信号弱的问题）。
+     * 真实 icar-sdk.dex 构造器签名：(altitude, latitude, longitude, antennaState, pDop, speed, heading, satsUsed, satsVisible, timeStamp)
+     */
+    public boolean sendGpsLocation(android.location.Location loc) {
+        UCarAdapter a = adapter;
+        if (a == null || !sessionActive || loc == null || gpsCtorFailed) return false;
+        try {
+            if (gpsInfoCtor == null) {
+                gpsInfoCtor = UCarCommon.GPSInfo.class.getConstructor(
+                        double.class, double.class, double.class,
+                        int.class, int.class, int.class, int.class, int.class, int.class,
+                        long.class);
+            }
+            double alt = loc.hasAltitude() ? loc.getAltitude() : 0.0;
+            double lat = loc.getLatitude();
+            double lon = loc.getLongitude();
+            int speedKmh = loc.hasSpeed() ? Math.round(Math.max(0f, loc.getSpeed()) * 3.6f) : 0;
+            int heading = loc.hasBearing() ? Math.round(loc.getBearing()) : 0;
+            long ts = loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis();
+            UCarCommon.GPSInfo info = gpsInfoCtor.newInstance(
+                    alt, lat, lon,
+                    1,   // antennaState: 1 = normal
+                    1,   // pDop
+                    speedKmh,
+                    heading,
+                    12,  // satsUsed
+                    16,  // satsVisible
+                    ts);
+            return a.sendGPSInfo(info);
+        } catch (Throwable t) {
+            gpsCtorFailed = true;
+            log("sendGpsLocation 异常（已停用）: " + t);
             return false;
         }
     }

@@ -155,6 +155,8 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     /** Sends a media key event (prev / play / pause / next) directly to the connected phone. */
     fun sendMediaKey(keyCode: UCarCommon.KeyCodeType): Boolean = manager.sendMediaKey(keyCode)
 
+    fun sendGpsLocation(loc: android.location.Location): Boolean = manager.sendGpsLocation(loc)
+
     /** Video-display space the SDK expects touch coordinates in. */
     val videoWidth: Int get() = manager.videoWidth
 

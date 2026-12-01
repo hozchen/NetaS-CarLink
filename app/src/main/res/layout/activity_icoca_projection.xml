@@ -62,8 +62,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="12dp">
+                android:layout_marginStart="16dp">
 
                 <TextView
                     android:id="@+id/music_source"
@@ -79,9 +78,8 @@
                     android:id="@+id/music_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
                     android:text="暂无播放"
-                    android:textSize="22sp"
+                    android:textSize="21sp"
                     android:textStyle="bold"
                     android:textColor="#EB141A34"
                     android:singleLine="true"
@@ -91,13 +89,70 @@
                     android:id="@+id/music_artist"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="2dp"
                     android:text="等待手机音乐"
                     android:textSize="13sp"
                     android:textColor="#9E1C2442"
                     android:singleLine="true"
                     android:ellipsize="end" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <ImageButton
+                        android:id="@+id/btn_prev"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:padding="9dp"
+                        android:scaleType="fitCenter"
+                        android:background="@null"
+                        android:src="@drawable/ic_media_prev"
+                        android:contentDescription="上一曲" />
+
+                    <ImageButton
+                        android:id="@+id/btn_play_pause"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="14dp"
+                        android:layout_marginEnd="14dp"
+                        android:padding="10dp"
+                        android:scaleType="fitCenter"
+                        android:background="@null"
+                        android:src="@drawable/ic_media_play"
+                        android:contentDescription="播放暂停" />
+
+                    <ImageButton
+                        android:id="@+id/btn_next"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:padding="9dp"
+                        android:scaleType="fitCenter"
+                        android:background="@null"
+                        android:src="@drawable/ic_media_next"
+                        android:contentDescription="下一曲" />
+                </LinearLayout>
             </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <View
+            android:layout_width="14dp"
+            android:layout_height="1dp" />
+
+        <!-- Middle: Weather + Heading + Altitude Card -->
+        <LinearLayout
+            android:id="@+id/env_card"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.72"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp">
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -105,114 +160,84 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
 
-                <ImageButton
-                    android:id="@+id/btn_prev"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:padding="10dp"
-                    android:scaleType="fitCenter"
-                    android:background="@null"
-                    android:src="@drawable/ic_media_prev"
-                    android:contentDescription="上一曲" />
-
-                <ImageButton
-                    android:id="@+id/btn_play_pause"
-                    android:layout_width="50dp"
-                    android:layout_height="50dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginEnd="8dp"
-                    android:padding="12dp"
-                    android:scaleType="fitCenter"
-                    android:background="@null"
-                    android:src="@drawable/ic_media_play"
-                    android:contentDescription="播放暂停" />
-
-                <ImageButton
-                    android:id="@+id/btn_next"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:padding="10dp"
-                    android:scaleType="fitCenter"
-                    android:background="@null"
-                    android:src="@drawable/ic_media_next"
-                    android:contentDescription="下一曲" />
-            </LinearLayout>
-            </LinearLayout>
-        </FrameLayout>
-
-        <View
-            android:id="@+id/music_drive_gap"
-            android:layout_width="14dp"
-            android:layout_height="1dp" />
-
-        <!-- Middle: Driving Telemetry Card (always visible in 3-card layout) -->
-        <LinearLayout
-            android:id="@+id/drive_card"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="0.73"
-            android:orientation="vertical"
-            android:gravity="center"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="bottom">
-
                 <TextView
-                    android:id="@+id/drive_speed"
+                    android:id="@+id/env_weather_icon"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0"
-                    android:textSize="32sp"
+                    android:text="⛅"
+                    android:textSize="24sp"
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/env_weather_temp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="--°"
+                    android:textSize="24sp"
                     android:textStyle="bold"
-                    android:includeFontPadding="false"
                     android:textColor="#FFFFFFFF"
                     android:singleLine="true" />
 
                 <TextView
-                    android:id="@+id/drive_unit"
+                    android:id="@+id/env_weather_desc"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="5dp"
-                    android:layout_marginBottom="3dp"
-                    android:text="km/h"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
+                    android:layout_marginStart="6dp"
+                    android:text="多云"
+                    android:textSize="13sp"
                     android:textColor="#FFB794FF"
                     android:singleLine="true" />
             </LinearLayout>
 
             <View
-                android:id="@+id/drive_sep"
-                android:layout_width="40dp"
+                android:id="@+id/env_sep"
+                android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="6dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:layout_marginTop="7dp"
+                android:layout_marginBottom="7dp"
                 android:background="#40FFFFFF" />
 
-            <TextView
-                android:id="@+id/drive_duration"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="已行驶 0 分钟"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:textColor="#FFFFFFFF"
-                android:singleLine="true" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
-            <TextView
-                android:id="@+id/drive_meta"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="GPS 定位中"
-                android:textSize="11sp"
-                android:textColor="#B8E2E8F8"
-                android:singleLine="true" />
+                <com.andrerinas.openheadunit.icoca.CompassAltitudeView
+                    android:id="@+id/env_compass"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/env_heading"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="正东 · 080°"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:textColor="#FFFFFFFF"
+                        android:singleLine="true" />
+
+                    <TextView
+                        android:id="@+id/env_geo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="▲ 261 m"
+                        android:textSize="12sp"
+                        android:textColor="#B8E2E8F8"
+                        android:singleLine="true" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
 
         <View
@@ -224,7 +249,7 @@
             android:id="@+id/info_capsule"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="0.85"
+            android:layout_weight="0.86"
             android:orientation="horizontal"
             android:gravity="center"
             android:paddingStart="20dp"

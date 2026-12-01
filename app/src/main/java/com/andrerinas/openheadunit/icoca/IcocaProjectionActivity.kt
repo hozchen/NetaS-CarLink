@@ -78,12 +78,14 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var topCardMode: Int = MODE_DUAL
     private var musicCard: View? = null
     private var musicParticleWave: MusicParticleWaveView? = null
-    private var driveCard: View? = null
-    private var driveSpeed: TextView? = null
-    private var driveUnit: TextView? = null
-    private var driveDuration: TextView? = null
-    private var driveMeta: TextView? = null
-    private var driveSep: View? = null
+    private var envCard: View? = null
+    private var envWeatherIcon: TextView? = null
+    private var envWeatherTemp: TextView? = null
+    private var envWeatherDesc: TextView? = null
+    private var envSep: View? = null
+    private var envCompass: CompassAltitudeView? = null
+    private var envHeading: TextView? = null
+    private var envGeo: TextView? = null
     private var infoCapsule: View? = null
     private var musicCover: ImageView? = null
     private var musicSource: TextView? = null
@@ -142,12 +144,14 @@ class IcocaProjectionActivity : AppCompatActivity() {
         btnToggleCards = findViewById(R.id.btn_toggle_cards)
         musicCard = findViewById(R.id.music_card)
         musicParticleWave = findViewById(R.id.music_particle_wave)
-        driveCard = findViewById(R.id.drive_card)
-        driveSpeed = findViewById(R.id.drive_speed)
-        driveUnit = findViewById(R.id.drive_unit)
-        driveDuration = findViewById(R.id.drive_duration)
-        driveMeta = findViewById(R.id.drive_meta)
-        driveSep = findViewById(R.id.drive_sep)
+        envCard = findViewById(R.id.env_card)
+        envWeatherIcon = findViewById(R.id.env_weather_icon)
+        envWeatherTemp = findViewById(R.id.env_weather_temp)
+        envWeatherDesc = findViewById(R.id.env_weather_desc)
+        envSep = findViewById(R.id.env_sep)
+        envCompass = findViewById(R.id.env_compass)
+        envHeading = findViewById(R.id.env_heading)
+        envGeo = findViewById(R.id.env_geo)
         infoCapsule = findViewById(R.id.info_capsule)
         musicCover = findViewById(R.id.music_cover)
         musicSource = findViewById(R.id.music_source)
@@ -400,15 +404,14 @@ class IcocaProjectionActivity : AppCompatActivity() {
         if (info == null || info.isDestroyed) {
             localPlaying = false
             lastTitle = null
-            musicCard?.visibility = View.GONE
-            findViewById<View>(R.id.music_drive_gap)?.visibility = View.GONE
+            musicTitle?.text = "暂无播放"
+            musicArtist?.text = "等待手机音乐"
+            btnPlayPause?.setImageResource(R.drawable.ic_media_play)
             musicParticleWave?.setPlaying(false)
+            animateCoverPlayState(false)
             resetCover()
-            updateDriveDuration()
             return
         }
-        musicCard?.visibility = View.VISIBLE
-        findViewById<View>(R.id.music_drive_gap)?.visibility = View.VISIBLE
 
         val title = info.title?.takeIf { it.isNotBlank() } ?: "未知曲目"
         val artist = listOfNotNull(
@@ -559,7 +562,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             cornerRadius = cardRadius
             setStroke(strokePx, cardStrokeColor)
         }
-        listOf(musicCard, driveCard, infoCapsule, pureClockCard).forEach { card ->
+        listOf(musicCard, envCard, infoCapsule, pureClockCard).forEach { card ->
             card?.background = makeGlass()
             card?.elevation = elevPx
         }
@@ -571,11 +574,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
         musicTitle?.setTextColor(primaryText)
         musicArtist?.setTextColor(secondaryText)
         musicSource?.setTextColor(accent)
-        driveSpeed?.setTextColor(primaryText)
-        driveUnit?.setTextColor(accent)
-        driveDuration?.setTextColor(primaryText)
-        driveMeta?.setTextColor(secondaryText)
-        driveSep?.setBackgroundColor(accentSepColor)
+        envWeatherTemp?.setTextColor(primaryText)
+        envWeatherDesc?.setTextColor(accent)
+        envSep?.setBackgroundColor(accentSepColor)
+        envCompass?.setThemeColors(primaryText, accent)
+        envHeading?.setTextColor(primaryText)
+        envGeo?.setTextColor(secondaryText)
         clockTime?.setTextColor(primaryText)
         clockSub?.setTextColor(accent)
         dateSolar?.setTextColor(primaryText)
@@ -692,6 +696,20 @@ class IcocaProjectionActivity : AppCompatActivity() {
             musicSource?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
             musicTitle?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * s)
             musicArtist?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
+            envWeatherIcon?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * s)
+            envWeatherTemp?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 48f * s)
+            envWeatherDesc?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
+            envHeading?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
+            envGeo?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
+            envCompass?.let { c ->
+                val clp = c.layoutParams
+                val targetSize = px(72f)
+                if (clp.width != targetSize || clp.height != targetSize) {
+                    clp.width = targetSize
+                    clp.height = targetSize
+                    c.layoutParams = clp
+                }
+            }
             clockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 54f * s)
             clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
             dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 48f * s)
@@ -800,40 +818,34 @@ class IcocaProjectionActivity : AppCompatActivity() {
         if (hasFocus) applySystemUiMode()
     }
 
-    private val sessionStartElapsedMs: Long = android.os.SystemClock.elapsedRealtime()
-    private var gpsListener: android.location.LocationListener? = null
+    private var carGpsListener: android.location.LocationListener? = null
 
-    private fun updateDriveDuration() {
-        val mins = ((android.os.SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 60_000L).coerceAtLeast(0L)
-        driveDuration?.text = if (mins < 60L) "本次行驶 ${mins} 分钟" else "本次行驶 ${mins / 60}h ${mins % 60}m"
-    }
-
-    private fun startGpsTelemetry() {
-        updateDriveDuration()
-        if (gpsListener != null) return
+    private fun startCarGpsForwarding() {
+        if (carGpsListener != null) return
         try {
             val lm = getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return
+            val bridge = App.provide(this).icocaBridge
             val listener = android.location.LocationListener { loc ->
-                val kmh = Math.round((loc.speed * 3.6f).coerceAtLeast(0f))
-                driveSpeed?.text = kmh.toString()
-                val alt = if (loc.hasAltitude()) "海拔 ${Math.round(loc.altitude)}m" else null
-                val dir = if (loc.hasBearing()) formatBearing(loc.bearing) else null
-                driveMeta?.text = listOfNotNull(alt, dir).joinToString(" · ").ifEmpty { "GPS 已定位" }
-                updateDriveDuration()
+                bridge.sendGpsLocation(loc)
+                updateEnvGeo(loc)
             }
-            gpsListener = listener
+            carGpsListener = listener
             if (lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER, 1000L, 2f, listener)
+                lm.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER, 1000L, 1f, listener)
             }
-            lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)?.let { listener.onLocationChanged(it) }
-        } catch (_: Throwable) {
-            driveMeta?.text = "安全驾驶"
+            lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)?.let {
+                bridge.sendGpsLocation(it)
+                updateEnvGeo(it)
+            }
+            AppLog.i("ICCOA: car GPS forwarding started (1Hz -> phone)")
+        } catch (t: Throwable) {
+            AppLog.w("ICCOA: car GPS forwarding unavailable: ${t.message}")
         }
     }
 
-    private fun stopGpsTelemetry() {
-        val l = gpsListener ?: return
-        gpsListener = null
+    private fun stopCarGpsForwarding() {
+        val l = carGpsListener ?: return
+        carGpsListener = null
         try {
             val lm = getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
             lm?.removeUpdates(l)
@@ -841,23 +853,129 @@ class IcocaProjectionActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatBearing(deg: Float): String {
-        val dirs = arrayOf("北", "东北", "东", "东南", "南", "西南", "西", "西北")
-        return dirs[((Math.round(deg / 45f) % 8) + 8) % 8]
+    private var lastEnvWeatherFetchMs: Long = 0L
+
+    private fun updateEnvGeo(loc: android.location.Location) {
+        val dirs = arrayOf("正北", "东北", "正东", "东南", "正南", "西南", "正西", "西北")
+        if (loc.hasBearing()) {
+            val deg = ((Math.round(loc.bearing) % 360) + 360) % 360
+            val dir = dirs[((Math.round(loc.bearing / 45f) % 8) + 8) % 8]
+            envCompass?.setBearing(loc.bearing)
+            envHeading?.text = String.format(Locale.US, "%s · %03d°", dir, deg)
+        } else {
+            envHeading?.text = "定位中"
+        }
+        val alt = if (loc.hasAltitude()) "${Math.round(loc.altitude)} m" else "-- m"
+        envGeo?.text = "▲ $alt"
+    }
+
+    private fun refreshEnvWeatherIfNeeded() {
+        val prefs = getSharedPreferences("icoca_ui", MODE_PRIVATE)
+        val cachedTemp = prefs.getString("weather_temp", null)
+        val cachedDesc = prefs.getString("weather_desc", null)
+        val cachedIcon = prefs.getString("weather_icon", null)
+        if (cachedTemp != null && cachedDesc != null && cachedIcon != null) {
+            envWeatherTemp?.text = cachedTemp
+            envWeatherDesc?.text = cachedDesc
+            envWeatherIcon?.text = cachedIcon
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastEnvWeatherFetchMs < 15 * 60 * 1000L) return
+        lastEnvWeatherFetchMs = now
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                var lat = 29.5630
+                var lon = 106.5516
+                try {
+                    val lm = getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+                    val loc = lm?.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                        ?: lm?.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+                    if (loc != null) {
+                        lat = loc.latitude
+                        lon = loc.longitude
+                    }
+                } catch (_: Throwable) {
+                }
+                val url = java.net.URL(
+                    String.format(
+                        Locale.US,
+                        "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code&timezone=auto",
+                        lat,
+                        lon,
+                    ),
+                )
+                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val cur = org.json.JSONObject(body).optJSONObject("current") ?: return@launch
+                val tempText = "${Math.round(cur.optDouble("temperature_2m", 20.0)).toInt()}°"
+                val (icon, desc) = when (cur.optInt("weather_code", 0)) {
+                    0 -> "☀" to "晴"
+                    1, 2 -> "⛅" to "多云"
+                    3 -> "☁" to "阴"
+                    45, 48 -> "🌫" to "雾"
+                    51, 53, 55, 56, 57 -> "🌦" to "毛毛雨"
+                    61, 63, 65, 66, 67, 80, 81, 82 -> "🌧" to "小雨"
+                    71, 73, 75, 77, 85, 86 -> "❄" to "雪"
+                    95, 96, 99 -> "⛈" to "雷阵雨"
+                    else -> "⛅" to "多云"
+                }
+                prefs.edit()
+                    .putString("weather_temp", tempText)
+                    .putString("weather_desc", desc)
+                    .putString("weather_icon", icon)
+                    .apply()
+                withContext(Dispatchers.Main) {
+                    envWeatherIcon?.text = icon
+                    envWeatherTemp?.text = tempText
+                    envWeatherDesc?.text = desc
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                AppLog.i("ICCOA projection: steering PLAY_PAUSE -> toggle")
+                btnPlayPause?.performClick()
+            }
+            return true
+        }
+        val ucarKey = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> UCarCommon.KeyCodeType.KEY_CODE_MEDIA_NEXT
+            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PREVIOUS
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PLAY
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PAUSE
+            else -> null
+        }
+        if (ucarKey != null) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                AppLog.i("ICCOA projection: steering keyCode=${event.keyCode} -> $ucarKey")
+                App.provide(this).icocaBridge.sendMediaKey(ucarKey)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {
         super.onResume()
         ambientDrawable.startDrift()
         musicParticleWave?.startAnimation()
-        startGpsTelemetry()
+        startCarGpsForwarding()
+        refreshEnvWeatherIfNeeded()
     }
 
     override fun onPause() {
         super.onPause()
         ambientDrawable.pauseDrift()
         musicParticleWave?.stopAnimation()
-        stopGpsTelemetry()
+        stopCarGpsForwarding()
     }
 
     override fun onDestroy() {

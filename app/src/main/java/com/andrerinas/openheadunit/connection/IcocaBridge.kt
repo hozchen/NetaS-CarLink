@@ -175,7 +175,8 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     }
 
     override fun onConnectionStateChanged(state: Int, parameter: Int) {
-        val phase = IcocaLinkState.phaseFor(state, _state.value.phase)
+        val prevPhase = _state.value.phase
+        val phase = IcocaLinkState.phaseFor(state, prevPhase)
         AppLog.i("ICCOA: connection state=$state parameter=$parameter -> $phase")
         _state.update { current ->
             current.copy(
@@ -184,6 +185,32 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
                 // A code only means something while the SDK is still pairing.
                 pinCode = if (phase == Phase.Pairing) current.pinCode else null,
             )
+        }
+        // 休眠唤醒后 MainActivity 可能已被车机桌面挤到后台，手机连上时直接从后台拉起投屏页
+        if (phase == Phase.Connected &&
+            (state == IcocaLinkState.WFD_READY || state == IcocaLinkState.CONNECTED) &&
+            !com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground
+        ) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground) {
+                    try {
+                        AppLog.i("ICCOA: background auto-opening projection (state=$state)")
+                        val i = android.content.Intent(
+                            appContext,
+                            com.andrerinas.openheadunit.icoca.IcocaProjectionActivity::class.java
+                        ).apply {
+                            addFlags(
+                                android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                            )
+                        }
+                        appContext.startActivity(i)
+                    } catch (t: Throwable) {
+                        AppLog.w("ICCOA: background auto-open failed: ${t.message}")
+                    }
+                }
+            }
         }
     }
 

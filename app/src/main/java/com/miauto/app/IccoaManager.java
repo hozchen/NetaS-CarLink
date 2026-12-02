@@ -724,11 +724,12 @@ public class IccoaManager {
             final int focusGain;
             final int streamType;
             if (type == UCarCommon.AudioType.STREAM_TTS) {
-                // 导航/TTS 走独立导航通道 + MAY_DUCK + STREAM_NOTIFICATION，避免与音乐流抢焦点
+                // 导航/TTS 走独立导航通道（USAGE_ASSISTANCE_NAVIGATION_GUIDANCE）+ MAY_DUCK；
+                // legacy stream 用 STREAM_MUSIC（Android 官方映射，避免车机通知音量为 0 或被通知通道拦截）
                 usage = android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE;
                 contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
                 focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
-                streamType = android.media.AudioManager.STREAM_NOTIFICATION;
+                streamType = android.media.AudioManager.STREAM_MUSIC;
             } else if (type == UCarCommon.AudioType.STREAM_CAST_MUSIC) {
                 usage = android.media.AudioAttributes.USAGE_MEDIA;
                 contentType = android.media.AudioAttributes.CONTENT_TYPE_MUSIC;

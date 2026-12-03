@@ -296,6 +296,61 @@ class AapService : Service(), UsbReceiver.Listener {
     }
 
     /**
+     * 哪吒 S（Hozon）方向盘媒体键私有广播接收器。
+     * 哪吒车机方向盘切歌/播放暂停发送 `hozon.intent.action.SWC_MEDIA_KEY`，extra `KeyEvent.keyCode`。
+     */
+    private val hozonSwcReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != ACTION_HOZON_SWC_MEDIA_KEY) return
+            val keyCode = intent.getIntExtra("KeyEvent.keyCode", 0)
+            if (keyCode <= 0) return
+            AppLog.i("HozonSWC: received keyCode=$keyCode")
+            if (!BuildConfig.ICCOA_ONLY) return
+            val bridge = App.provide(context).icocaBridge
+            val ucarKey = when (keyCode) {
+                android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_NEXT
+                android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PREVIOUS
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PLAY
+                android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PAUSE
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                android.view.KeyEvent.KEYCODE_MEDIA_STOP -> {
+                    val playing = bridge.music.value?.isPlaying == true
+                    if (playing) com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PAUSE
+                    else com.ucar.vehiclesdk.UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PLAY
+                }
+                else -> null
+            }
+            if (ucarKey != null) {
+                val ok = bridge.sendMediaKey(ucarKey)
+                AppLog.i("HozonSWC: forwarded keyCode=$keyCode -> $ucarKey (ok=$ok)")
+            } else {
+                AppLog.i("HozonSWC: ignored unknown keyCode=$keyCode")
+            }
+        }
+    }
+
+    /**
+     * 哪吒 S（Hozon）系统日夜主题变更广播接收器。
+     * 监听 `com.hozonauto.thememanager.ACTION_HOZON_THEME_CHANGED` 并实时同步给 ICCOA CarLink。
+     */
+    private val hozonThemeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != ACTION_HOZON_THEME_CHANGED) return
+            val isNight = readHozonNightMode()
+            AppLog.i("HozonTheme: broadcast received -> isNight=$isNight")
+            if (isNight != null) {
+                if (BuildConfig.ICCOA_ONLY) {
+                    App.provide(context).icocaBridge.setDayNightMode(isNight)
+                }
+                sendBroadcast(Intent(ACTION_NIGHT_MODE_CHANGED).apply {
+                    setPackage(packageName)
+                    putExtra("isNight", isNight)
+                })
+            }
+        }
+    }
+
+    /**
      * Guards against duplicate [UsbAccessoryMode.connectAndSwitch] calls AND duplicate
      * [connectUsbWithRetry] calls for devices already in accessory mode.
      *
@@ -1463,6 +1518,18 @@ class AapService : Service(), UsbReceiver.Listener {
         )
         AppLog.i("Registered runtime MEDIA_BUTTON receiver")
 
+        ContextCompat.registerReceiver(
+            this, hozonSwcReceiver,
+            IntentFilter(ACTION_HOZON_SWC_MEDIA_KEY),
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            this, hozonThemeReceiver,
+            IntentFilter(ACTION_HOZON_THEME_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        AppLog.i("Registered Hozon SWC_MEDIA_KEY and ACTION_HOZON_THEME_CHANGED receivers")
+
         // WiFi Auto-start: Dynamic registration for reliability on Android 8+
         wifiAutoStartReceiver = WifiAutoStartReceiver()
         ContextCompat.registerReceiver(
@@ -1907,6 +1974,8 @@ class AapService : Service(), UsbReceiver.Listener {
         } catch (_: Exception) {}
         try { unregisterReceiver(usbReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(mediaButtonReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(hozonSwcReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(hozonThemeReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(wakeDetectReceiver) } catch (_: Exception) {}
         try { App.provide(this).carKeysManager.unregisterReceivers() } catch (e: Exception) { AppLog.w("AapService: Error unregistering carKeysManager: ${e.message}") }
         try { wifiAutoStartReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) {}
@@ -3444,6 +3513,32 @@ class AapService : Service(), UsbReceiver.Listener {
         const val ACTION_DISCONNECT                = "com.andrerinas.openheadunit.ACTION_DISCONNECT"
         const val ACTION_REQUEST_NIGHT_MODE_UPDATE = "com.andrerinas.openheadunit.aap.action.REQUEST_NIGHT_MODE_UPDATE"
         const val ACTION_NIGHT_MODE_CHANGED      = "com.andrerinas.openheadunit.ACTION_NIGHT_MODE_CHANGED"
+        const val ACTION_HOZON_SWC_MEDIA_KEY     = "hozon.intent.action.SWC_MEDIA_KEY"
+        const val ACTION_HOZON_THEME_CHANGED     = "com.hozonauto.thememanager.ACTION_HOZON_THEME_CHANGED"
+
+        /**
+         * 读取哪吒 S 车机当前日夜主题系统属性（与 HozonThemeManager 一致）：
+         * - `persist.sys.theme_night_mode`: `night_mode_on` / `night_mode_off` / `night_mode_auto`
+         * - 自动模式下读取 `persist.sys.theme.from.map` == `night_mode`
+         */
+        fun readHozonNightMode(): Boolean? {
+            return try {
+                val sp = Class.forName("android.os.SystemProperties")
+                val get = sp.getMethod("get", String::class.java, String::class.java)
+                val mode = get.invoke(null, "persist.sys.theme_night_mode", "") as? String ?: ""
+                when (mode) {
+                    "night_mode_on" -> true
+                    "night_mode_off" -> false
+                    "night_mode_auto" -> {
+                        val mapMode = get.invoke(null, "persist.sys.theme.from.map", "") as? String ?: ""
+                        mapMode == "night_mode"
+                    }
+                    else -> null
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        }
         const val ACTION_ORIENTATION_CHANGED     = "com.andrerinas.openheadunit.ACTION_ORIENTATION_CHANGED"
         const val ACTION_REFRESH_SENSORS         = "com.andrerinas.openheadunit.aap.action.REFRESH_SENSORS"
         const val ACTION_RESTART_AUDIO           = "com.andrerinas.openheadunit.aap.action.RESTART_AUDIO"

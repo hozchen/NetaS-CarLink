@@ -157,6 +157,8 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
 
     fun sendGpsLocation(loc: android.location.Location): Boolean = manager.sendGpsLocation(loc)
 
+    fun setDayNightMode(isNight: Boolean): Boolean = manager.notifyDayNightMode(isNight)
+
     /** Video-display space the SDK expects touch coordinates in. */
     val videoWidth: Int get() = manager.videoWidth
 
@@ -224,6 +226,11 @@ class IcocaBridge(context: Context) : IccoaManager.Listener {
     override fun onCastStarted() {
         AppLog.i("ICCOA: cast started")
         updatePhase(Phase.Connected)
+        // 投屏建立后自动同步一次哪吒车机当前的日夜模式
+        com.andrerinas.openheadunit.aap.AapService.readHozonNightMode()?.let { isNight ->
+            AppLog.i("ICCOA: initial Hozon theme sync -> isNight=$isNight")
+            manager.notifyDayNightMode(isNight)
+        }
     }
 
     override fun onNavigation(info: UCarCommon.NavigationInfo?) {

@@ -836,6 +836,27 @@ public class IccoaManager {
         }
     }
 
+    /**
+     * 通知手机端 ICCOA CarLink 切换日间/夜间模式（跟随哪吒车机主题广播）。
+     * 真实 icar-sdk.dex 签名：UCarAdapter.notifySwitchDayOrNight(UCarCommon.DayNightMode)
+     */
+    public boolean notifyDayNightMode(boolean isNight) {
+        UCarAdapter a = adapter;
+        if (a == null || !sessionActive) return false;
+        try {
+            Class<?> enumCls = Class.forName("com.ucar.vehiclesdk.UCarCommon$DayNightMode");
+            Object mode = java.lang.Enum.valueOf((Class<? extends Enum>) enumCls, isNight ? "NIGHT_MODE" : "DAY_MODE");
+            java.lang.reflect.Method m = a.getClass().getMethod("notifySwitchDayOrNight", enumCls);
+            Object res = m.invoke(a, mode);
+            boolean ok = Boolean.TRUE.equals(res);
+            log("notifyDayNightMode(" + (isNight ? "NIGHT" : "DAY") + ") = " + ok);
+            return ok;
+        } catch (Throwable t) {
+            log("notifyDayNightMode 异常: " + t);
+            return false;
+        }
+    }
+
     // ==================================================================
     // 配置构造（SDK 硬校验，越界即抛）
     // ==================================================================

@@ -103,6 +103,8 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var ambientLocked: Boolean = false
     private var sampleScheduled: Boolean = false
     private var isLightAmbient: Boolean = false
+    private var lastAmbientSampleMs: Long = 0L
+    private var ambientInitialized: Boolean = false
 
     // Music playback state (phone ICCOA source only)
     private var localPlaying: Boolean = false
@@ -110,11 +112,30 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var lastCoverKey: Long = 0L
     private var coverDecodeJob: Job? = null
     private var currentCoverBitmap: Bitmap? = null
+    private val onlineCoverCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+
+    private val nightModeReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == com.andrerinas.openheadunit.aap.AapService.ACTION_NIGHT_MODE_CHANGED) {
+                val isNight = intent.getBooleanExtra("isNight", !isLightAmbient)
+                AppLog.i("ICCOA projection: received NIGHT_MODE_CHANGED isNight=$isNight -> re-sampling ambient")
+                ambientLocked = false
+                // 车机刚切完主题，手机端地图可能延迟 0.5~1.5s 才变色，连采两次确保立刻跟上
+                uiHandler.postDelayed({ sampleAmbientOnce(force = true) }, 450L)
+                uiHandler.postDelayed({ sampleAmbientOnce(force = true) }, 1500L)
+            }
+        }
+    }
+    private var isNightReceiverRegistered: Boolean = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
             updateClockAndDate()
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastAmbientSampleMs >= 2000L) {
+                sampleAmbientOnce(force = false)
+            }
             uiHandler.postDelayed(this, 1000L)
         }
     }
@@ -425,7 +446,8 @@ class IcocaProjectionActivity : AppCompatActivity() {
         musicArtist?.text = artist
 
         // When a new track arrives, assume it is playing unless user pauses it
-        if (title != lastTitle) {
+        val trackChanged = title != lastTitle
+        if (trackChanged) {
             lastTitle = title
             localPlaying = true
         } else if (info.isPlaying) {
@@ -440,14 +462,143 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
         val coverBytes = info.cover?.takeIf { it.isNotEmpty() }
             ?: App.provide(this).icocaBridge.getCachedCover(title)
-        if (coverBytes == null || coverBytes.isEmpty()) {
-            if (title != lastTitle) resetCover()
-        } else {
+        val coverArtStr = extractCoverArtString(info)
+        if (trackChanged) {
+            AppLog.i("ICCOA music: title=\"$title\" artist=\"$artist\" coverBytes=${coverBytes?.size ?: 0} coverArtLen=${coverArtStr?.length ?: 0}")
+        }
+
+        if (coverBytes != null && coverBytes.isNotEmpty()) {
             val key = (coverBytes.size.toLong() shl 32) or (Arrays.hashCode(coverBytes).toLong() and 0xFFFFFFFFL)
             if (key != lastCoverKey) {
                 lastCoverKey = key
                 decodeCoverAsync(coverBytes)
             }
+        } else if (!coverArtStr.isNullOrBlank()) {
+            val key = 0x5A5A0000L xor coverArtStr.hashCode().toLong()
+            if (key != lastCoverKey) {
+                lastCoverKey = key
+                decodeCoverArtStringAsync(coverArtStr)
+            }
+        } else if (trackChanged) {
+            // 三星车联未下发封面数据时，尝试在线抓取高清专辑封面兜底
+            resetCover()
+            fetchOnlineCoverAsync(title, info.artistName?.trim().orEmpty())
+        }
+    }
+
+    private fun extractCoverArtString(info: UCarCommon.MusicInfo): String? {
+        return try {
+            val m = info.javaClass.getMethod("getCoverArt")
+            (m.invoke(info) as? String)?.takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            try {
+                val f = info.javaClass.getDeclaredField("coverArt")
+                f.isAccessible = true
+                (f.get(info) as? String)?.takeIf { it.isNotBlank() }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+
+    private fun decodeCoverArtStringAsync(raw: String) {
+        coverDecodeJob?.cancel()
+        coverDecodeJob = lifecycleScope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                try {
+                    val trimmed = raw.trim()
+                    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                        val conn = java.net.URL(trimmed).openConnection() as java.net.HttpURLConnection
+                        conn.connectTimeout = 4000
+                        conn.readTimeout = 4000
+                        val bytes = conn.inputStream.use { it.readBytes() }
+                        conn.disconnect()
+                        decodeSampledBitmap(bytes)
+                    } else {
+                        val b64 = trimmed.substringAfter("base64,", trimmed)
+                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                        decodeSampledBitmap(bytes)
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (decoded != null) applyCoverBitmap(decoded)
+        }
+    }
+
+    private fun fetchOnlineCoverAsync(title: String, artist: String) {
+        if (title.isBlank() || title == "等待手机播放音乐") return
+        val cacheKey = "$title|$artist"
+        onlineCoverCache[cacheKey]?.let { cached ->
+            if (!cached.isRecycled) {
+                lastCoverKey = cacheKey.hashCode().toLong()
+                musicCover?.setImageBitmap(cached)
+                return
+            }
+        }
+        coverDecodeJob?.cancel()
+        coverDecodeJob = lifecycleScope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                try {
+                    val query = java.net.URLEncoder.encode(
+                        if (artist.isNotBlank()) "$title $artist" else title,
+                        "UTF-8",
+                    )
+                    val searchUrl = "https://itunes.apple.com/search?term=$query&entity=song&limit=1&country=cn"
+                    val conn = java.net.URL(searchUrl).openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 4000
+                    conn.readTimeout = 4000
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    conn.disconnect()
+                    val results = org.json.JSONObject(body).optJSONArray("results")
+                    val artUrl = results?.optJSONObject(0)?.optString("artworkUrl100")
+                        ?.takeIf { it.isNotBlank() }
+                        ?.replace("100x100bb", "300x300bb")
+                        ?: return@withContext null
+                    val imgConn = java.net.URL(artUrl).openConnection() as java.net.HttpURLConnection
+                    imgConn.connectTimeout = 4000
+                    imgConn.readTimeout = 4000
+                    val bytes = imgConn.inputStream.use { it.readBytes() }
+                    imgConn.disconnect()
+                    decodeSampledBitmap(bytes)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (decoded != null && lastTitle == title) {
+                if (onlineCoverCache.size > 32) onlineCoverCache.clear()
+                onlineCoverCache[cacheKey] = decoded
+                lastCoverKey = cacheKey.hashCode().toLong()
+                musicCover?.setImageBitmap(decoded)
+            }
+        }
+    }
+
+    private fun decodeSampledBitmap(bytes: ByteArray): Bitmap? {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            var sample = 1
+            val maxDim = maxOf(opts.outWidth, opts.outHeight)
+            while (maxDim / sample > 256) sample *= 2
+            BitmapFactory.decodeByteArray(
+                bytes,
+                0,
+                bytes.size,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun applyCoverBitmap(decoded: Bitmap) {
+        val old = currentCoverBitmap
+        currentCoverBitmap = decoded
+        musicCover?.setImageBitmap(decoded)
+        if (old != null && old !== decoded && !old.isRecycled && !onlineCoverCache.containsValue(old)) {
+            old.recycle()
         }
     }
 
@@ -455,30 +606,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
         coverDecodeJob?.cancel()
         coverDecodeJob = lifecycleScope.launch {
             val decoded = withContext(Dispatchers.Default) {
-                try {
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                    var sample = 1
-                    val maxDim = maxOf(opts.outWidth, opts.outHeight)
-                    while (maxDim / sample > 256) sample *= 2
-                    BitmapFactory.decodeByteArray(
-                        bytes,
-                        0,
-                        bytes.size,
-                        BitmapFactory.Options().apply { inSampleSize = sample },
-                    )
-                } catch (_: Throwable) {
-                    null
-                }
+                decodeSampledBitmap(bytes)
             }
-            if (decoded != null) {
-                val old = currentCoverBitmap
-                currentCoverBitmap = decoded
-                musicCover?.setImageBitmap(decoded)
-                if (old != null && old !== decoded && !old.isRecycled) {
-                    old.recycle()
-                }
-            }
+            if (decoded != null) applyCoverBitmap(decoded)
         }
     }
 
@@ -488,7 +618,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         musicCover?.setImageResource(R.drawable.ic_music_disc)
         val old = currentCoverBitmap
         currentCoverBitmap = null
-        if (old != null && !old.isRecycled) old.recycle()
+        if (old != null && !old.isRecycled && !onlineCoverCache.containsValue(old)) old.recycle()
     }
 
     private fun formatDuration(ms: Long): String {
@@ -609,9 +739,16 @@ class IcocaProjectionActivity : AppCompatActivity() {
         btnPlayPause?.imageTintList = ColorStateList.valueOf(playIconTint)
     }
 
-    private fun sampleAmbientOnce() {
+    private fun colorDistance(c1: Int, c2: Int): Int {
+        return kotlin.math.abs(Color.red(c1) - Color.red(c2)) +
+            kotlin.math.abs(Color.green(c1) - Color.green(c2)) +
+            kotlin.math.abs(Color.blue(c1) - Color.blue(c2))
+    }
+
+    private fun sampleAmbientOnce(force: Boolean = false) {
         val tv = textureView ?: return
         if (!tv.isAvailable) return
+        lastAmbientSampleMs = android.os.SystemClock.elapsedRealtime()
         val bmp: Bitmap = try {
             tv.getBitmap(64, 32)
         } catch (_: Throwable) {
@@ -624,11 +761,20 @@ class IcocaProjectionActivity : AppCompatActivity() {
             // Avoid locking onto an all-black frame before CarLink finishes rendering
             if (isNearlyBlack(topColor) && isNearlyBlack(botColor)) return
 
+            val luma = 0.299 * Color.red(topColor) + 0.587 * Color.green(topColor) + 0.114 * Color.blue(topColor)
+            val newIsLight = luma >= 140.0
+            val changed = !ambientInitialized || force ||
+                newIsLight != isLightAmbient ||
+                colorDistance(topColor, lastBaseTopColor) >= 24 ||
+                colorDistance(botColor, lastBaseBotColor) >= 24
+            if (!changed) return
+
             val leftAccent = averageRegion(bmp, 2, 0, 22, 10)
             val rightAccent = averageRegion(bmp, 42, 0, 62, 10)
             val midAccent = averageRegion(bmp, 20, 22, 44, 32)
             lastBaseTopColor = topColor
             lastBaseBotColor = botColor
+            ambientInitialized = true
 
             if (rootView?.background !== ambientDrawable) {
                 rootView?.background = ambientDrawable
@@ -643,8 +789,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 intArrayOf(botColor, Color.argb(0, Color.red(botColor), Color.green(botColor), Color.blue(botColor))),
             )
-            val luma = 0.299 * Color.red(topColor) + 0.587 * Color.green(topColor) + 0.114 * Color.blue(topColor)
-            applyCardTheme(isLight = luma >= 140.0)
+            applyCardTheme(isLight = newIsLight)
             ambientLocked = true
         } finally {
             bmp.recycle()
@@ -803,12 +948,25 @@ class IcocaProjectionActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         isForeground = true
+        if (!isNightReceiverRegistered) {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                nightModeReceiver,
+                android.content.IntentFilter(com.andrerinas.openheadunit.aap.AapService.ACTION_NIGHT_MODE_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            isNightReceiverRegistered = true
+        }
         uiHandler.removeCallbacks(ticker)
         uiHandler.post(ticker)
     }
 
     override fun onStop() {
         isForeground = false
+        if (isNightReceiverRegistered) {
+            try { unregisterReceiver(nightModeReceiver) } catch (_: Throwable) {}
+            isNightReceiverRegistered = false
+        }
         uiHandler.removeCallbacks(ticker)
         super.onStop()
     }

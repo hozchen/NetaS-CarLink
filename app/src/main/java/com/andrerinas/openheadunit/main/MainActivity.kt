@@ -305,9 +305,9 @@ class MainActivity : BaseActivity() {
         if (reported[0] <= 0 || reported[1] <= 0) return null
         val w = reported[0]
         val h = reported[1]
-        // Fixed compact top bar (~224px at 1568px width); all remaining height goes to projection (16px-aligned)
-        // e.g. Neta S 1568x1200 -> 1568x976 (+24.5% vertical map view)
-        val topBarH = ((w * 224f) / 1568f).toInt().coerceIn(140, 260)
+        // Fixed compact top bar (~300px at 1568px width); all remaining height goes to projection (16px-aligned)
+        // e.g. Neta S 1568x1200 -> 1568x896; 1568x1920 -> 1568x1616 (portrait)
+        val topBarH = ((w * 300f) / 1568f).toInt().coerceIn(180, 340)
         val targetH = if (h > (w / 2) + 64) (((h - topBarH) / 16) * 16).coerceAtLeast(16) else h
         return w to targetH.coerceAtLeast(16)
     }

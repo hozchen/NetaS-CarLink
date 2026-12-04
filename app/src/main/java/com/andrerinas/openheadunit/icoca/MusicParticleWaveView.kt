@@ -240,21 +240,6 @@ class MusicParticleWaveView @JvmOverloads constructor(
             }
             canvas.drawCircle(x, y, radius, corePaint)
         }
-
-        // A nearly invisible bottom current keeps the dust field anchored to the card.
-        linePaint.color = Color.argb(if (playing) 22 else 10, ar, ag, ab)
-        linePaint.strokeWidth = 1f
-        val baseY = h * 0.82f
-        var previousX = 0f
-        var previousY = baseY
-        var x = 0f
-        while (x <= w) {
-            val y = baseY + sin(motionSeconds * 0.8f + (x / w) * PI.toFloat() * 3f) * 5f
-            if (x > 0f) canvas.drawLine(previousX, previousY, x, y, linePaint)
-            previousX = x
-            previousY = y
-            x += 8f
-        }
     }
 
     private fun seeded(index: Int, salt: Int): Float {

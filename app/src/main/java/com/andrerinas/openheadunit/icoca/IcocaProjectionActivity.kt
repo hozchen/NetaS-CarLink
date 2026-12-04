@@ -661,7 +661,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private fun updateSplitLayout(rootW: Int, rootH: Int) {
         if (rootW <= 0 || rootH <= 0) return
         val proj = projectionContainer ?: return
-        val topBarH = ((rootW * 224f) / 1568f).toInt().coerceIn(140, 260)
+        val topBarH = ((rootW * 300f) / 1568f).toInt().coerceIn(180, 340)
         val showAmbient = rootH > (rootW / 2) + 64
         val targetProjH = if (showAmbient) (((rootH - topBarH) / 16) * 16).coerceAtLeast(16) else rootH
         val vis = if (showAmbient) View.VISIBLE else View.GONE

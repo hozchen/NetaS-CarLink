@@ -265,34 +265,43 @@
                 android:paddingStart="20dp"
                 android:paddingEnd="20dp">
 
-            <TextView
-                android:id="@+id/clock_time"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="00:00"
-                android:textSize="28sp"
-                android:textStyle="bold"
-                android:textColor="#E0161C36"
-                android:singleLine="true" />
+                android:orientation="horizontal"
+                android:gravity="bottom"
+                android:baselineAligned="true">
 
-            <TextView
-                android:id="@+id/clock_sub"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:text="周日"
-                android:textSize="13sp"
-                android:textColor="#941C2442"
-                android:singleLine="true" />
+                <TextView
+                    android:id="@+id/clock_time"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00"
+                    android:textSize="32sp"
+                    android:textStyle="bold"
+                    android:textColor="#E0161C36"
+                    android:singleLine="true" />
+
+                <TextView
+                    android:id="@+id/clock_sub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="周日"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textColor="#941C2442"
+                    android:singleLine="true" />
+            </LinearLayout>
 
             <View
                 android:id="@+id/info_sep"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginStart="16dp"
-                android:layout_marginTop="7dp"
+                android:layout_marginTop="8dp"
                 android:layout_marginEnd="16dp"
-                android:layout_marginBottom="7dp"
+                android:layout_marginBottom="8dp"
                 android:background="#291C2442" />
 
             <TextView
@@ -300,30 +309,20 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="11月29日"
-                android:textSize="20sp"
+                android:textSize="22sp"
                 android:textStyle="bold"
                 android:textColor="#E0161C36"
-                android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="12sp"
-                android:autoSizeMaxTextSize="20sp"
-                android:autoSizeStepGranularity="1sp"
-                android:singleLine="true"
-                android:ellipsize="none" />
+                android:singleLine="true" />
 
             <TextView
                 android:id="@+id/date_lunar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:text="农历十月二十"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textColor="#941C2442"
-                android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="9sp"
-                android:autoSizeMaxTextSize="13sp"
-                android:autoSizeStepGranularity="1sp"
-                android:singleLine="true"
-                android:ellipsize="none" />
+                android:singleLine="true" />
             </LinearLayout>
         </FrameLayout>
         </LinearLayout>

@@ -722,9 +722,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 }
             }
             clockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 64f * s)
-            clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
-            dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 36f * s)
-            dateLunar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
+            clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 28f * s)
+            dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 40f * s)
+            dateLunar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 28f * s)
             pureClockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 104f * s)
             pureClockDate?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * s)
             pureClockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)

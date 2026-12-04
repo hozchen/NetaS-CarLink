@@ -565,7 +565,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
         mediaControls?.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpToPx(27f)
+            cornerRadius = dpToPx(60f)
             setColor(controlPillBg)
             setStroke(dpToPx(1f).toInt().coerceAtLeast(1), controlPillStroke)
         }
@@ -658,12 +658,17 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private fun isNearlyBlack(c: Int): Boolean =
         Color.red(c) < 8 && Color.green(c) < 8 && Color.blue(c) < 8
 
+    private var lastNegotiatedW: Int = 0
+    private var lastNegotiatedH: Int = 0
+    private var pendingRenegotiate: Runnable? = null
+
     private fun updateSplitLayout(rootW: Int, rootH: Int) {
         if (rootW <= 0 || rootH <= 0) return
         val proj = projectionContainer ?: return
         val topBarH = ((rootW * 300f) / 1568f).toInt().coerceIn(180, 340)
         val showAmbient = rootH > (rootW / 2) + 64
         val targetProjH = if (showAmbient) (((rootH - topBarH) / 16) * 16).coerceAtLeast(16) else rootH
+        val targetProjW = ((rootW / 16) * 16).coerceAtLeast(16)
         val vis = if (showAmbient) View.VISIBLE else View.GONE
         topZone?.visibility = vis
         bottomSpacer?.visibility = View.GONE
@@ -675,37 +680,59 @@ class IcocaProjectionActivity : AppCompatActivity() {
             lp.height = desiredH
             proj.layoutParams = lp
         }
-        // Scale typography and controls proportionally to rootW (1568px = 1.0x compact 224px bar)
+        // 哪吒 S 切换全屏/窗口模式时，如果实际投屏画布高度变化超过 64px，自动重协商分辨率防止画面拉伸变形
+        val curW = bridge.videoWidth
+        val curH = bridge.videoHeight
+        if (curW > 0 && curH > 0 &&
+            (kotlin.math.abs(targetProjW - curW) >= 64 || kotlin.math.abs(targetProjH - curH) >= 64) &&
+            (targetProjW != lastNegotiatedW || targetProjH != lastNegotiatedH)
+        ) {
+            lastNegotiatedW = targetProjW
+            lastNegotiatedH = targetProjH
+            pendingRenegotiate?.let { uiHandler.removeCallbacks(it) }
+            val task = Runnable {
+                AppLog.i("ICCOA projection: window resized (${curW}x${curH} -> ${targetProjW}x${targetProjH}), renegotiating canvas")
+                bridge.setScreenSize(targetProjW, targetProjH)
+                bridge.start()
+            }
+            pendingRenegotiate = task
+            uiHandler.postDelayed(task, 350L)
+        }
+        // Scale typography and controls proportionally to rootW (1568px = 1.0x for 300px top bar)
         if (showAmbient) {
             val s = (rootW / 1568f).coerceIn(0.45f, 1.5f)
             fun px(v: Float): Int = (v * s).toInt().coerceAtLeast(1)
 
-            envWeatherIcon?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 36f * s)
-            envWeatherTemp?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 40f * s)
-            envWeatherDesc?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * s)
-            envHeading?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * s)
-            envGeo?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
+            musicSource?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * s)
+            musicTitle?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 52f * s)
+            musicArtist?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 30f * s)
+
+            envWeatherIcon?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 48f * s)
+            envWeatherTemp?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 56f * s)
+            envWeatherDesc?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 30f * s)
+            envHeading?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 30f * s)
+            envGeo?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
             envCompass?.let { c ->
                 val clp = c.layoutParams
-                val targetSize = px(56f)
+                val targetSize = px(72f)
                 if (clp.width != targetSize || clp.height != targetSize) {
                     clp.width = targetSize
                     clp.height = targetSize
                     c.layoutParams = clp
                 }
             }
-            clockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 46f * s)
-            clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
-            dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 38f * s)
-            dateLunar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
-            pureClockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 88f * s)
-            pureClockDate?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 38f * s)
-            pureClockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * s)
-            btnToggleCards?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 18f * s)
+            clockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 64f * s)
+            clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
+            dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 36f * s)
+            dateLunar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
+            pureClockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 104f * s)
+            pureClockDate?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * s)
+            pureClockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
+            btnToggleCards?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
 
             pureClockSep?.let { sep ->
                 val slp = sep.layoutParams
-                val targetH = px(88f)
+                val targetH = px(104f)
                 if (slp.height != targetH) {
                     slp.height = targetH
                     sep.layoutParams = slp
@@ -722,9 +749,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 }
                 btn.setPadding(padPx, padPx, padPx, padPx)
             }
-            resizeBtn(btnPrev, px(68f), px(18f))
-            resizeBtn(btnPlayPause, px(78f), px(20f))
-            resizeBtn(btnNext, px(68f), px(18f))
+            resizeBtn(btnPrev, px(78f), px(20f))
+            resizeBtn(btnPlayPause, px(88f), px(22f))
+            resizeBtn(btnNext, px(78f), px(20f))
 
         }
     }

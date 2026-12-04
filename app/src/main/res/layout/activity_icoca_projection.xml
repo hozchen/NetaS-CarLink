@@ -62,42 +62,36 @@
                     android:id="@+id/music_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
+                    android:layout_marginTop="4dp"
                     android:text="暂无播放"
-                    android:textSize="25sp"
+                    android:textSize="26sp"
                     android:textStyle="bold"
                     android:textColor="#EB141A34"
-                    android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="11sp"
-                    android:autoSizeMaxTextSize="25sp"
-                    android:autoSizeStepGranularity="1sp"
                     android:singleLine="true"
-                    android:ellipsize="none" />
+                    android:ellipsize="end" />
 
                 <TextView
                     android:id="@+id/music_artist"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
+                    android:layout_marginTop="4dp"
                     android:text="等待手机音乐"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="#9E1C2442"
-                    android:autoSizeTextType="uniform"
-                    android:autoSizeMinTextSize="9sp"
-                    android:autoSizeMaxTextSize="13sp"
-                    android:autoSizeStepGranularity="1sp"
                     android:singleLine="true"
-                    android:ellipsize="none" />
+                    android:ellipsize="end" />
 
                 <LinearLayout
                     android:id="@+id/media_controls"
                     android:layout_width="wrap_content"
-                    android:layout_height="54dp"
-                    android:layout_marginTop="7dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp">
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="5dp"
+                    android:paddingBottom="5dp">
 
                     <ImageButton
                         android:id="@+id/btn_prev"

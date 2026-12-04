@@ -305,11 +305,20 @@ class MainActivity : BaseActivity() {
         if (reported[0] <= 0 || reported[1] <= 0) return null
         val w = reported[0]
         val h = reported[1]
-        // Fixed compact top bar (~300px at 1568px width); all remaining height goes to projection (16px-aligned)
-        // e.g. Neta S 1568x1200 -> 1568x896; 1568x1920 -> 1568x1616 (portrait)
+        // Fixed compact top bar (~300px at 1568px width); all remaining height goes to projection (16px-aligned).
+        // Cap total negotiated pixels to ~1.4M (same load as 1568x896) so fullscreen portrait stays smooth at 60fps.
         val topBarH = ((w * 300f) / 1568f).toInt().coerceIn(180, 340)
-        val targetH = if (h > (w / 2) + 64) (((h - topBarH) / 16) * 16).coerceAtLeast(16) else h
-        return w to targetH.coerceAtLeast(16)
+        val rawProjH = if (h > (w / 2) + 64) (((h - topBarH) / 16) * 16).coerceAtLeast(16) else h
+        val rawProjW = ((w / 16) * 16).coerceAtLeast(16)
+        val maxPixels = 1_450_000.0
+        val curPixels = rawProjW.toDouble() * rawProjH.toDouble()
+        if (curPixels > maxPixels) {
+            val scale = kotlin.math.sqrt(1_400_000.0 / curPixels)
+            val scaledW = (((rawProjW * scale).toInt() / 16) * 16).coerceAtLeast(16)
+            val scaledH = (((rawProjH * scale).toInt() / 16) * 16).coerceAtLeast(16)
+            return scaledW to scaledH
+        }
+        return rawProjW to rawProjH
     }
 
     /**

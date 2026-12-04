@@ -897,7 +897,8 @@ public class IccoaManager {
         }
         android.util.DisplayMetrics dm = appCtx.getResources().getDisplayMetrics();
         int densityDpi = dm.densityDpi;
-        int dpi = clamp(320, 120, 640);
+        int scaledDpi = (screenW > 0 && screenW < 1400) ? Math.round(320f * screenW / 1568f) : 320;
+        int dpi = clamp(scaledDpi, 160, 320);
         int realDpi = clamp(densityDpi, 120, 640);
         int fps = clamp(60, 15, 60);
         int sw = Math.max(1, screenW), sh = Math.max(1, screenH);
@@ -928,7 +929,7 @@ public class IccoaManager {
                 .setSupportMic(true)
                 .setUseCustomAudioRecord(false)
                 .setSupportStereoRecord(false)
-                .setSupportLowLatencyDecodingMode(true)
+                .setSupportLowLatencyDecodingMode(false)
                 .setSupportPOINav(false)
                 .setCcdFilePath("ccd.data")
                 .setSupportedWorkModes(workMode)

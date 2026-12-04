@@ -658,17 +658,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private fun isNearlyBlack(c: Int): Boolean =
         Color.red(c) < 8 && Color.green(c) < 8 && Color.blue(c) < 8
 
-    private var lastNegotiatedW: Int = 0
-    private var lastNegotiatedH: Int = 0
-    private var pendingRenegotiate: Runnable? = null
-
     private fun updateSplitLayout(rootW: Int, rootH: Int) {
         if (rootW <= 0 || rootH <= 0) return
         val proj = projectionContainer ?: return
         val topBarH = ((rootW * 300f) / 1568f).toInt().coerceIn(180, 340)
         val showAmbient = rootH > (rootW / 2) + 64
         val targetProjH = if (showAmbient) (((rootH - topBarH) / 16) * 16).coerceAtLeast(16) else rootH
-        val targetProjW = ((rootW / 16) * 16).coerceAtLeast(16)
         val vis = if (showAmbient) View.VISIBLE else View.GONE
         topZone?.visibility = vis
         bottomSpacer?.visibility = View.GONE
@@ -679,24 +674,6 @@ class IcocaProjectionActivity : AppCompatActivity() {
         if (lp.height != desiredH) {
             lp.height = desiredH
             proj.layoutParams = lp
-        }
-        // 哪吒 S 切换全屏/窗口模式时，如果实际投屏画布高度变化超过 64px，自动重协商分辨率防止画面拉伸变形
-        val curW = bridge.videoWidth
-        val curH = bridge.videoHeight
-        if (curW > 0 && curH > 0 &&
-            (kotlin.math.abs(targetProjW - curW) >= 64 || kotlin.math.abs(targetProjH - curH) >= 64) &&
-            (targetProjW != lastNegotiatedW || targetProjH != lastNegotiatedH)
-        ) {
-            lastNegotiatedW = targetProjW
-            lastNegotiatedH = targetProjH
-            pendingRenegotiate?.let { uiHandler.removeCallbacks(it) }
-            val task = Runnable {
-                AppLog.i("ICCOA projection: window resized (${curW}x${curH} -> ${targetProjW}x${targetProjH}), renegotiating canvas")
-                bridge.setScreenSize(targetProjW, targetProjH)
-                bridge.start()
-            }
-            pendingRenegotiate = task
-            uiHandler.postDelayed(task, 350L)
         }
         // Scale typography and controls proportionally to rootW (1568px = 1.0x for 300px top bar)
         if (showAmbient) {

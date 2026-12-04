@@ -306,6 +306,7 @@ public class IccoaManager {
     /** 启动（或重启）投屏链路。权限由调用方（Activity）负责。 */
     public void start() {
         log("=== 启动（ICCOA CarLink）===");
+        registerAdditionalUsbPhoneVendors();
         if (sdkInitialized && adapter != null) {
             if (!renegotiateIfStale("start")) {
                 log("重启：SDK 已初始化，仅重新广播");
@@ -333,6 +334,32 @@ public class IccoaManager {
         initCanvasW = screenW;
         initCanvasH = screenH;
         initSdk(config);
+    }
+
+    /**
+     * Samsung CarLink uses vendor ID 0x04E8. With USB debugging disabled, its MTP + CDC-ACM
+     * composition is named {@code sec_acm}; the SDK's stock USB detector only recognises
+     * configuration names containing accessory/adb/mtp/ptp and does not include Samsung in its
+     * vendor allow-list, so it silently ignores a valid phone. Registering the vendor in the
+     * SDK's own mutable table keeps the AOA handshake on its normal path without patching the
+     * proprietary SDK bytecode.
+     */
+    private void registerAdditionalUsbPhoneVendors() {
+        try {
+            Class<?> setupClass = Class.forName("com.ucar.connect.aoa.AOAHostSetup");
+            java.lang.reflect.Field vendorsField = setupClass.getDeclaredField(
+                    "PHONE_VENDOR_ID_TO_MANUFACTURE_NAME");
+            vendorsField.setAccessible(true);
+            Object value = vendorsField.get(null);
+            if (value instanceof java.util.Map) {
+                @SuppressWarnings("unchecked")
+                java.util.Map<Integer, String> vendors = (java.util.Map<Integer, String>) value;
+                vendors.put(0x04E8, "samsung");
+                log("✓ 已注册 Samsung USB vendor 0x04E8（AOA / sec_acm）");
+            }
+        } catch (Throwable t) {
+            log("! 注册 Samsung USB vendor 失败: " + t);
+        }
     }
 
     /**
@@ -901,7 +928,7 @@ public class IccoaManager {
                 .setSupportMic(true)
                 .setUseCustomAudioRecord(false)
                 .setSupportStereoRecord(false)
-                .setSupportLowLatencyDecodingMode(false)
+                .setSupportLowLatencyDecodingMode(true)
                 .setSupportPOINav(false)
                 .setCcdFilePath("ccd.data")
                 .setSupportedWorkModes(workMode)

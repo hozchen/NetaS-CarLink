@@ -5,9 +5,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -18,11 +16,9 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -38,10 +34,8 @@ import com.andrerinas.openheadunit.utils.Settings
 import com.andrerinas.openheadunit.utils.SystemUI
 import com.ucar.vehiclesdk.UCarCommon
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Arrays
 import java.util.Calendar
 import java.util.Locale
 
@@ -79,6 +73,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var musicCard: View? = null
     private var musicParticleWave: MusicParticleWaveView? = null
     private var envCard: View? = null
+    private var envParticleWave: MusicParticleWaveView? = null
     private var envWeatherIcon: TextView? = null
     private var envWeatherTemp: TextView? = null
     private var envWeatherDesc: TextView? = null
@@ -87,10 +82,11 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private var envHeading: TextView? = null
     private var envGeo: TextView? = null
     private var infoCapsule: View? = null
-    private var musicCover: ImageView? = null
+    private var clockParticleWave: MusicParticleWaveView? = null
     private var musicSource: TextView? = null
     private var musicTitle: TextView? = null
     private var musicArtist: TextView? = null
+    private var mediaControls: android.widget.LinearLayout? = null
     private var btnPrev: ImageButton? = null
     private var btnPlayPause: ImageButton? = null
     private var btnNext: ImageButton? = null
@@ -108,12 +104,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
     // Music playback state (phone ICCOA source only)
     private var localPlaying: Boolean = false
-    private var lastTitle: String? = null
-    private var lastCoverKey: Long = 0L
-    private var coverDecodeJob: Job? = null
-    private var currentCoverBitmap: Bitmap? = null
-    private val onlineCoverCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
-
+    private var lastTrackKey: String? = null
     private val nightModeReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == com.andrerinas.openheadunit.aap.AapService.ACTION_NIGHT_MODE_CHANGED) {
@@ -166,6 +157,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
         musicCard = findViewById(R.id.music_card)
         musicParticleWave = findViewById(R.id.music_particle_wave)
         envCard = findViewById(R.id.env_card)
+        envParticleWave = findViewById(R.id.env_particle_wave)
         envWeatherIcon = findViewById(R.id.env_weather_icon)
         envWeatherTemp = findViewById(R.id.env_weather_temp)
         envWeatherDesc = findViewById(R.id.env_weather_desc)
@@ -174,10 +166,11 @@ class IcocaProjectionActivity : AppCompatActivity() {
         envHeading = findViewById(R.id.env_heading)
         envGeo = findViewById(R.id.env_geo)
         infoCapsule = findViewById(R.id.info_capsule)
-        musicCover = findViewById(R.id.music_cover)
+        clockParticleWave = findViewById(R.id.clock_particle_wave)
         musicSource = findViewById(R.id.music_source)
         musicTitle = findViewById(R.id.music_title)
         musicArtist = findViewById(R.id.music_artist)
+        mediaControls = findViewById(R.id.media_controls)
         btnPrev = findViewById(R.id.btn_prev)
         btnPlayPause = findViewById(R.id.btn_play_pause)
         btnNext = findViewById(R.id.btn_next)
@@ -187,7 +180,24 @@ class IcocaProjectionActivity : AppCompatActivity() {
         dateLunar = findViewById(R.id.date_lunar)
         infoSep = findViewById(R.id.info_sep)
 
-        setupCoverRounding()
+        musicParticleWave?.apply {
+            setAudioReactive(true)
+            setParticleDensity(1f)
+            setMotionOffset(0.16f)
+        }
+        envParticleWave?.apply {
+            setAudioReactive(false)
+            setParticleDensity(0.58f)
+            setMotionOffset(0.47f)
+            setPlaying(true)
+        }
+        clockParticleWave?.apply {
+            setAudioReactive(false)
+            setParticleDensity(0.52f)
+            setMotionOffset(0.79f)
+            setPlaying(true)
+        }
+
         applyCardTheme(isLight = false)
         updateClockAndDate()
 
@@ -294,13 +304,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
             bridge.sendMediaKey(key)
             localPlaying = !localPlaying
             musicParticleWave?.setPlaying(localPlaying)
-            animateCoverPlayState(localPlaying)
             btnPlayPause?.setImageResource(
                 if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
             )
-        }
-        musicCover?.setOnClickListener {
-            btnPlayPause?.performClick()
         }
         btnNext?.setOnClickListener {
             bridge.sendMediaKey(UCarCommon.KeyCodeType.KEY_CODE_MEDIA_NEXT)
@@ -398,57 +404,38 @@ class IcocaProjectionActivity : AppCompatActivity() {
         }
     }
 
-    private fun animateCoverPlayState(isPlaying: Boolean) {
-        val cover = musicCover ?: return
-        val targetScale = if (isPlaying) 1.0f else 0.90f
-        val targetAlpha = if (isPlaying) 1.0f else 0.78f
-        cover.animate()
-            .scaleX(targetScale)
-            .scaleY(targetScale)
-            .alpha(targetAlpha)
-            .setDuration(260L)
-            .start()
-    }
-
-    private fun setupCoverRounding() {
-        val cover = musicCover ?: return
-        val radiusPx = dpToPx(14f)
-        cover.clipToOutline = true
-        cover.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
-            }
-        }
-    }
-
     private fun renderMusicInfo(info: UCarCommon.MusicInfo?) {
         if (info == null || info.isDestroyed) {
             localPlaying = false
-            lastTitle = null
+            lastTrackKey = null
+            musicSource?.text = "● 手机播放源"
             musicTitle?.text = "暂无播放"
             musicArtist?.text = "等待手机音乐"
             btnPlayPause?.setImageResource(R.drawable.ic_media_play)
             musicParticleWave?.setPlaying(false)
-            animateCoverPlayState(false)
-            resetCover()
             return
         }
 
         val title = info.title?.takeIf { it.isNotBlank() } ?: "未知曲目"
-        val artist = listOfNotNull(
-            info.artistName?.takeIf { it.isNotBlank() },
-            info.albumName?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ").ifEmpty { "手机播放源" }
+        val artist = info.artistName?.takeIf { it.isNotBlank() }
+            ?: info.albumName?.takeIf { it.isNotBlank() }
+            ?: "手机播放源"
+        val lyric = info.lyrics?.trim()?.replace("\n", " ")?.takeIf { it.isNotBlank() }
 
         val totalMs = info.totalTimesMs.coerceAtLeast(0L)
         musicSource?.text = if (totalMs > 0L) "● 手机播放源 · ${formatDuration(totalMs)}" else "● 手机播放源"
         musicTitle?.text = title
-        musicArtist?.text = artist
+        musicArtist?.text = if (lyric != null) "♪ $lyric" else artist
 
         // When a new track arrives, assume it is playing unless user pauses it
-        val trackChanged = title != lastTitle
+        val trackKey = listOf(
+            title,
+            info.artistName?.trim().orEmpty(),
+            info.albumName?.trim().orEmpty(),
+        ).joinToString(separator = "\u0000")
+        val trackChanged = trackKey != lastTrackKey
         if (trackChanged) {
-            lastTitle = title
+            lastTrackKey = trackKey
             localPlaying = true
         } else if (info.isPlaying) {
             localPlaying = true
@@ -458,167 +445,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
             if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
         )
         musicParticleWave?.setPlaying(localPlaying)
-        animateCoverPlayState(localPlaying)
-
-        val coverBytes = info.cover?.takeIf { it.isNotEmpty() }
-            ?: App.provide(this).icocaBridge.getCachedCover(title)
-        val coverArtStr = extractCoverArtString(info)
         if (trackChanged) {
-            AppLog.i("ICCOA music: title=\"$title\" artist=\"$artist\" coverBytes=${coverBytes?.size ?: 0} coverArtLen=${coverArtStr?.length ?: 0}")
+            AppLog.i("ICCOA music: title=\"$title\" artist=\"$artist\"")
         }
-
-        if (coverBytes != null && coverBytes.isNotEmpty()) {
-            val key = (coverBytes.size.toLong() shl 32) or (Arrays.hashCode(coverBytes).toLong() and 0xFFFFFFFFL)
-            if (key != lastCoverKey) {
-                lastCoverKey = key
-                decodeCoverAsync(coverBytes)
-            }
-        } else if (!coverArtStr.isNullOrBlank()) {
-            val key = 0x5A5A0000L xor coverArtStr.hashCode().toLong()
-            if (key != lastCoverKey) {
-                lastCoverKey = key
-                decodeCoverArtStringAsync(coverArtStr)
-            }
-        } else if (trackChanged) {
-            // 三星车联未下发封面数据时，尝试在线抓取高清专辑封面兜底
-            resetCover()
-            fetchOnlineCoverAsync(title, info.artistName?.trim().orEmpty())
-        }
-    }
-
-    private fun extractCoverArtString(info: UCarCommon.MusicInfo): String? {
-        return try {
-            val m = info.javaClass.getMethod("getCoverArt")
-            (m.invoke(info) as? String)?.takeIf { it.isNotBlank() }
-        } catch (_: Throwable) {
-            try {
-                val f = info.javaClass.getDeclaredField("coverArt")
-                f.isAccessible = true
-                (f.get(info) as? String)?.takeIf { it.isNotBlank() }
-            } catch (_: Throwable) {
-                null
-            }
-        }
-    }
-
-    private fun decodeCoverArtStringAsync(raw: String) {
-        coverDecodeJob?.cancel()
-        coverDecodeJob = lifecycleScope.launch {
-            val decoded = withContext(Dispatchers.IO) {
-                try {
-                    val trimmed = raw.trim()
-                    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-                        val conn = java.net.URL(trimmed).openConnection() as java.net.HttpURLConnection
-                        conn.connectTimeout = 4000
-                        conn.readTimeout = 4000
-                        val bytes = conn.inputStream.use { it.readBytes() }
-                        conn.disconnect()
-                        decodeSampledBitmap(bytes)
-                    } else {
-                        val b64 = trimmed.substringAfter("base64,", trimmed)
-                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                        decodeSampledBitmap(bytes)
-                    }
-                } catch (_: Throwable) {
-                    null
-                }
-            }
-            if (decoded != null) applyCoverBitmap(decoded)
-        }
-    }
-
-    private fun fetchOnlineCoverAsync(title: String, artist: String) {
-        if (title.isBlank() || title == "等待手机播放音乐") return
-        val cacheKey = "$title|$artist"
-        onlineCoverCache[cacheKey]?.let { cached ->
-            if (!cached.isRecycled) {
-                lastCoverKey = cacheKey.hashCode().toLong()
-                musicCover?.setImageBitmap(cached)
-                return
-            }
-        }
-        coverDecodeJob?.cancel()
-        coverDecodeJob = lifecycleScope.launch {
-            val decoded = withContext(Dispatchers.IO) {
-                try {
-                    val query = java.net.URLEncoder.encode(
-                        if (artist.isNotBlank()) "$title $artist" else title,
-                        "UTF-8",
-                    )
-                    val searchUrl = "https://itunes.apple.com/search?term=$query&entity=song&limit=1&country=cn"
-                    val conn = java.net.URL(searchUrl).openConnection() as java.net.HttpURLConnection
-                    conn.connectTimeout = 4000
-                    conn.readTimeout = 4000
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    conn.disconnect()
-                    val results = org.json.JSONObject(body).optJSONArray("results")
-                    val artUrl = results?.optJSONObject(0)?.optString("artworkUrl100")
-                        ?.takeIf { it.isNotBlank() }
-                        ?.replace("100x100bb", "300x300bb")
-                        ?: return@withContext null
-                    val imgConn = java.net.URL(artUrl).openConnection() as java.net.HttpURLConnection
-                    imgConn.connectTimeout = 4000
-                    imgConn.readTimeout = 4000
-                    val bytes = imgConn.inputStream.use { it.readBytes() }
-                    imgConn.disconnect()
-                    decodeSampledBitmap(bytes)
-                } catch (_: Throwable) {
-                    null
-                }
-            }
-            if (decoded != null && lastTitle == title) {
-                if (onlineCoverCache.size > 32) onlineCoverCache.clear()
-                onlineCoverCache[cacheKey] = decoded
-                lastCoverKey = cacheKey.hashCode().toLong()
-                musicCover?.setImageBitmap(decoded)
-            }
-        }
-    }
-
-    private fun decodeSampledBitmap(bytes: ByteArray): Bitmap? {
-        return try {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            var sample = 1
-            val maxDim = maxOf(opts.outWidth, opts.outHeight)
-            while (maxDim / sample > 256) sample *= 2
-            BitmapFactory.decodeByteArray(
-                bytes,
-                0,
-                bytes.size,
-                BitmapFactory.Options().apply { inSampleSize = sample },
-            )
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun applyCoverBitmap(decoded: Bitmap) {
-        val old = currentCoverBitmap
-        currentCoverBitmap = decoded
-        musicCover?.setImageBitmap(decoded)
-        if (old != null && old !== decoded && !old.isRecycled && !onlineCoverCache.containsValue(old)) {
-            old.recycle()
-        }
-    }
-
-    private fun decodeCoverAsync(bytes: ByteArray) {
-        coverDecodeJob?.cancel()
-        coverDecodeJob = lifecycleScope.launch {
-            val decoded = withContext(Dispatchers.Default) {
-                decodeSampledBitmap(bytes)
-            }
-            if (decoded != null) applyCoverBitmap(decoded)
-        }
-    }
-
-    private fun resetCover() {
-        lastCoverKey = 0L
-        coverDecodeJob?.cancel()
-        musicCover?.setImageResource(R.drawable.ic_music_disc)
-        val old = currentCoverBitmap
-        currentCoverBitmap = null
-        if (old != null && !old.isRecycled && !onlineCoverCache.containsValue(old)) old.recycle()
     }
 
     private fun formatDuration(ms: Long): String {
@@ -721,8 +550,11 @@ class IcocaProjectionActivity : AppCompatActivity() {
         infoSep?.setBackgroundColor(accentSepColor)
         pureClockSep?.setBackgroundColor(accentSepColor)
         musicParticleWave?.setAccentColor(accent)
+        envParticleWave?.setAccentColor(accent)
+        clockParticleWave?.setAccentColor(accent)
 
-        val secBtnBg = if (isLight) Color.argb(102, 255, 255, 255) else Color.argb(40, 255, 255, 255)
+        val controlPillBg = if (isLight) Color.argb(122, 255, 255, 255) else Color.argb(38, 255, 255, 255)
+        val controlPillStroke = if (isLight) Color.argb(130, 255, 255, 255) else Color.argb(32, 255, 255, 255)
         val playBtnBg = if (isLight) Color.argb(224, 24, 30, 56) else Color.argb(230, 255, 255, 255)
         val playIconTint = if (isLight) Color.WHITE else Color.rgb(24, 30, 56)
 
@@ -730,8 +562,17 @@ class IcocaProjectionActivity : AppCompatActivity() {
             shape = GradientDrawable.OVAL
             setColor(color)
         }
-        btnPrev?.background = makeCircle(secBtnBg)
-        btnNext?.background = makeCircle(secBtnBg)
+
+        mediaControls?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpToPx(27f)
+            setColor(controlPillBg)
+            setStroke(dpToPx(1f).toInt().coerceAtLeast(1), controlPillStroke)
+        }
+        mediaControls?.elevation = dpToPx(2f)
+
+        btnPrev?.background = null
+        btnNext?.background = null
         btnPlayPause?.background = makeCircle(playBtnBg)
 
         btnPrev?.imageTintList = ColorStateList.valueOf(primaryText)
@@ -820,61 +661,51 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private fun updateSplitLayout(rootW: Int, rootH: Int) {
         if (rootW <= 0 || rootH <= 0) return
         val proj = projectionContainer ?: return
-        val targetProjH = ((rootW / 2) / 16) * 16
-        val showAmbient = rootH > targetProjH + 64
+        val topBarH = ((rootW * 224f) / 1568f).toInt().coerceIn(140, 260)
+        val showAmbient = rootH > (rootW / 2) + 64
+        val targetProjH = if (showAmbient) (((rootH - topBarH) / 16) * 16).coerceAtLeast(16) else rootH
         val vis = if (showAmbient) View.VISIBLE else View.GONE
         topZone?.visibility = vis
-        bottomSpacer?.visibility = vis
+        bottomSpacer?.visibility = View.GONE
         seamTop?.visibility = vis
-        seamBot?.visibility = vis
+        seamBot?.visibility = View.GONE
         val desiredH = if (showAmbient) targetProjH else ViewGroup.LayoutParams.MATCH_PARENT
         val lp = proj.layoutParams
         if (lp.height != desiredH) {
             lp.height = desiredH
             proj.layoutParams = lp
         }
-        // Scale typography, buttons, and cover proportionally to rootW (1568px = 1.0x mockup)
+        // Scale typography and controls proportionally to rootW (1568px = 1.0x compact 224px bar)
         if (showAmbient) {
             val s = (rootW / 1568f).coerceIn(0.45f, 1.5f)
             fun px(v: Float): Int = (v * s).toInt().coerceAtLeast(1)
 
-            musicSource?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
-            musicTitle?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * s)
-            musicArtist?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
-            envWeatherIcon?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * s)
-            envWeatherTemp?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 48f * s)
-            envWeatherDesc?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
-            envHeading?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
-            envGeo?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
+            envWeatherIcon?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 36f * s)
+            envWeatherTemp?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 40f * s)
+            envWeatherDesc?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * s)
+            envHeading?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * s)
+            envGeo?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
             envCompass?.let { c ->
                 val clp = c.layoutParams
-                val targetSize = px(72f)
+                val targetSize = px(56f)
                 if (clp.width != targetSize || clp.height != targetSize) {
                     clp.width = targetSize
                     clp.height = targetSize
                     c.layoutParams = clp
                 }
             }
-            clockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 54f * s)
-            clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
-            dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 48f * s)
-            dateLunar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24f * s)
-            pureClockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 108f * s)
-            pureClockDate?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 46f * s)
-            pureClockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 26f * s)
-            btnToggleCards?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
+            clockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 46f * s)
+            clockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
+            dateSolar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 38f * s)
+            dateLunar?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 20f * s)
+            pureClockTime?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 88f * s)
+            pureClockDate?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 38f * s)
+            pureClockSub?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * s)
+            btnToggleCards?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 18f * s)
 
-            infoSep?.let { sep ->
-                val slp = sep.layoutParams
-                val targetH = px(96f)
-                if (slp.height != targetH) {
-                    slp.height = targetH
-                    sep.layoutParams = slp
-                }
-            }
             pureClockSep?.let { sep ->
                 val slp = sep.layoutParams
-                val targetH = px(112f)
+                val targetH = px(88f)
                 if (slp.height != targetH) {
                     slp.height = targetH
                     sep.layoutParams = slp
@@ -891,22 +722,10 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 }
                 btn.setPadding(padPx, padPx, padPx, padPx)
             }
-            resizeBtn(btnPrev, px(74f), px(20f))
-            resizeBtn(btnPlayPause, px(90f), px(22f))
-            resizeBtn(btnNext, px(74f), px(20f))
+            resizeBtn(btnPrev, px(68f), px(18f))
+            resizeBtn(btnPlayPause, px(78f), px(20f))
+            resizeBtn(btnNext, px(68f), px(18f))
 
-            val botH = dpToPx(40f).toInt()
-            val topH = (rootH - targetProjH - botH).coerceAtLeast(0)
-            val cardH = (topH - dpToPx(40f).toInt()).coerceAtLeast(0)
-            val coverSize = (cardH - px(52f)).coerceIn(px(110f), px(196f))
-            musicCover?.let { c ->
-                val clp = c.layoutParams
-                if (clp.width != coverSize || clp.height != coverSize) {
-                    clp.width = coverSize
-                    clp.height = coverSize
-                    c.layoutParams = clp
-                }
-            }
         }
     }
 
@@ -1024,7 +843,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             envHeading?.text = "定位中"
         }
         val alt = if (loc.hasAltitude()) "${Math.round(loc.altitude)} m" else "-- m"
-        envGeo?.text = "▲ $alt"
+        envGeo?.text = "● ▲ $alt"
     }
 
     private fun refreshEnvWeatherIfNeeded() {
@@ -1125,6 +944,8 @@ class IcocaProjectionActivity : AppCompatActivity() {
         super.onResume()
         ambientDrawable.startDrift()
         musicParticleWave?.startAnimation()
+        envParticleWave?.startAnimation()
+        clockParticleWave?.startAnimation()
         startCarGpsForwarding()
         refreshEnvWeatherIfNeeded()
     }
@@ -1133,16 +954,14 @@ class IcocaProjectionActivity : AppCompatActivity() {
         super.onPause()
         ambientDrawable.pauseDrift()
         musicParticleWave?.stopAnimation()
+        envParticleWave?.stopAnimation()
+        clockParticleWave?.stopAnimation()
         stopCarGpsForwarding()
     }
 
     override fun onDestroy() {
         ambientDrawable.release()
         uiHandler.removeCallbacks(ticker)
-        coverDecodeJob?.cancel()
-        val old = currentCoverBitmap
-        currentCoverBitmap = null
-        if (old != null && !old.isRecycled) old.recycle()
         activeSurface?.release()
         activeSurface = null
         super.onDestroy()

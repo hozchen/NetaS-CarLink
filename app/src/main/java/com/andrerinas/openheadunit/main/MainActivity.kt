@@ -305,8 +305,10 @@ class MainActivity : BaseActivity() {
         if (reported[0] <= 0 || reported[1] <= 0) return null
         val w = reported[0]
         val h = reported[1]
-        // Reserve top widget bar when window is taller than 2:1 (e.g. Neta S 1568x1200 -> 1568x784)
-        val targetH = if (h > (w / 2) + 64) ((w / 2) / 16) * 16 else h
+        // Fixed compact top bar (~224px at 1568px width); all remaining height goes to projection (16px-aligned)
+        // e.g. Neta S 1568x1200 -> 1568x976 (+24.5% vertical map view)
+        val topBarH = ((w * 224f) / 1568f).toInt().coerceIn(140, 260)
+        val targetH = if (h > (w / 2) + 64) (((h - topBarH) / 16) * 16).coerceAtLeast(16) else h
         return w to targetH.coerceAtLeast(16)
     }
 

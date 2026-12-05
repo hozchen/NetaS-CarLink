@@ -751,9 +751,9 @@ public class IccoaManager {
             final int focusGain;
             final int streamType;
             if (type == UCarCommon.AudioType.STREAM_TTS) {
-                // 导航/TTS 走独立导航通道（USAGE_ASSISTANCE_NAVIGATION_GUIDANCE）+ MAY_DUCK；
-                // legacy stream 用 STREAM_MUSIC（Android 官方映射，避免车机通知音量为 0 或被通知通道拦截）
-                usage = android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE;
+                // 哪吒 S 车机对侧载 App 的 USAGE_ASSISTANCE_NAVIGATION_GUIDANCE(12) 独立导航总线容易静音，
+                // 改走已验证发声的 USAGE_MEDIA(1) + STREAM_MUSIC(3) + MAY_DUCK 混音输出，确保导航语音必出声。
+                usage = android.media.AudioAttributes.USAGE_MEDIA;
                 contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
                 focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
                 streamType = android.media.AudioManager.STREAM_MUSIC;

@@ -299,6 +299,11 @@ class MainActivity : BaseActivity() {
         val s = Settings(this)
         val keepBars = (s.fullscreenMode == Settings.FullscreenMode.NONE)
         val raw = DeviceDisplay.usableSizePx(this, keepBars)
+        if (com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) {
+            if (raw[0] <= 0 || raw[1] <= 0) return null
+            // Use physical panel orientation directly so portrait head units negotiate portrait on the very first frame
+            return com.netas.cockpit.ui.NetaSAmbientLayoutMath.negotiatedVideoSize(raw[0], raw[1], true)
+        }
         val reported = ScreenSizePolicy.reported(
             raw[0], raw[1], s.screenOrientation.value,
         )

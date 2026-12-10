@@ -68,7 +68,15 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDirs("${project.layout.buildDirectory.get().asFile}/generated/assets/root")
+            java.srcDir(rootDir.parentFile.resolve("netas-cockpit-ui/src/main/kotlin"))
+            assets.srcDirs(
+                "${project.layout.buildDirectory.get().asFile}/generated/assets/root",
+                rootDir.parentFile.resolve("netas-cockpit-ui/src/main/assets"),
+            )
+        }
+        create("githubBeta") {
+            java.srcDirs("src/github/java")
+            res.srcDirs("src/github/res")
         }
     }
 
@@ -105,6 +113,7 @@ android {
         // actually breaks the link, grabbing the WiFi Direct group and local hotspot that the
         // ICCOA SDK needs for its own data channel.
         buildConfigField("boolean", "ICCOA_ONLY", "true")
+        buildConfigField("boolean", "NETAS_BETA_CHROME", "true")
 
         externalNativeBuild {
             cmake {
@@ -122,6 +131,13 @@ android {
         create("github") {
             dimension = "distribution"
             // Default minSdk 16 from defaultConfig is used
+        }
+        create("githubBeta") {
+            dimension = "distribution"
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
+            resValue("string", "app_name", "三星车联 Beta")
+            buildConfigField("boolean", "NETAS_BETA_CHROME", "true")
         }
     }
 
@@ -250,7 +266,7 @@ android {
 // ("ActivityNotFoundException: Shortcut could not be started"). Fail the build on drift.
 androidComponents {
     onVariants { variant ->
-        if (variant.buildType != "debug") return@onVariants
+        if (variant.buildType != "debug" || variant.flavorName == "githubBeta") return@onVariants
         val shortcuts = file("src/debug/res/xml/shortcuts.xml")
         if (!shortcuts.exists()) return@onVariants
         val expected = variant.applicationId.get()
@@ -270,6 +286,7 @@ androidComponents {
 }
 
 dependencies {
+    implementation(files(rootDir.parentFile.resolve("netas-cockpit-ui/libs/netamade-vehicle-data-sdk-v1.jar")))
     // ★ ICCOA CarLink 车机端 SDK（小米 CarWith）分两步引入：
     //   编译期用 stubs/icar-sdk-stubs.jar（纯签名存根，compileOnly 不进 APK）；
     //   运行期把 SDK dex 作为 classesN.dex 追加进 APK —— 见文件末尾 injectIccoaDex 任务。
@@ -488,7 +505,8 @@ afterEvaluate {
     tasks.matching {
         it.name in setOf(
             "assembleGithubDebug", "assemblePlaystoreDebug",
-            "assembleGithubRelease", "assemblePlaystoreRelease"
+            "assembleGithubRelease", "assemblePlaystoreRelease",
+            "assembleGithubBetaDebug", "assembleGithubBetaRelease"
         )
     }.configureEach { finalizedBy(injectIccoaDex) }
 }

@@ -88,11 +88,18 @@ class UsbAttachedActivity : Activity() {
                     } catch (_: Exception) {}
                 }
             }
-            if (!App.provide(this).icocaBridge.isStarted) {
+            // Auto-connect patch: always trigger ICCOA link discovery & wake host when USB phone attaches
+            val bridge = App.provide(this).icocaBridge
+            if (bridge.state.value.phase != com.andrerinas.openheadunit.connection.IcocaLinkState.Phase.Connected) {
+                try {
+                    bridge.start()
+                } catch (_: Throwable) {}
+            }
+            if (!com.andrerinas.openheadunit.icoca.IcocaProjectionActivity.isForeground) {
                 try {
                     startActivity(Intent(this, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, "ICCOA USB attach")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra(MainActivity.EXTRA_LAUNCH_SOURCE, "ICCOA USB auto-connect")
                     })
                 } catch (e: Exception) {
                     AppLog.w("Could not start MainActivity on ICCOA USB attach: ${e.message}")

@@ -1,5 +1,14 @@
 package com.andrerinas.openheadunit.icoca
 
+import com.netas.cockpit.bridge.CockpitMediaAction
+import com.netas.cockpit.bridge.CockpitMusicSnapshot
+import com.netas.cockpit.bridge.CockpitNowPlaying
+import com.netas.cockpit.bridge.NetaCockpitHostBridge
+import com.netas.cockpit.bridge.NetaCockpitHostConfig
+import com.netas.cockpit.ui.NetaSAmbientChrome
+import com.netas.cockpit.ui.NetaSAmbientLayoutMath
+import com.netas.cockpit.vehicle.NetaMadeTelemetryClient
+import com.netas.cockpit.vehicle.VehicleTelemetryProvider
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -49,6 +58,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
     private lateinit var bridge: IcocaBridge
     private var textureView: TextureView? = null
     private var activeSurface: Surface? = null
+    private var savedSurfaceTexture: SurfaceTexture? = null
+    private var lastTransformKey: String = ""
+    private var videoDisplayLeft: Float = 0f
+    private var videoDisplayTop: Float = 0f
+    private var videoDisplayW: Float = 0f
+    private var videoDisplayH: Float = 0f
     private var topZone: View? = null
     private var bottomSpacer: View? = null
     private var seamTop: View? = null
@@ -110,6 +125,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
             if (intent?.action == com.andrerinas.openheadunit.aap.AapService.ACTION_NIGHT_MODE_CHANGED) {
                 val isNight = intent.getBooleanExtra("isNight", !isLightAmbient)
                 AppLog.i("ICCOA projection: received NIGHT_MODE_CHANGED isNight=$isNight -> re-sampling ambient")
+                betaChrome?.setCarNightMode(isNight)
                 ambientLocked = false
                 // 车机刚切完主题，手机端地图可能延迟 0.5~1.5s 才变色，连采两次确保立刻跟上
                 uiHandler.postDelayed({ sampleAmbientOnce(force = true) }, 450L)
@@ -118,6 +134,19 @@ class IcocaProjectionActivity : AppCompatActivity() {
         }
     }
     private var isNightReceiverRegistered: Boolean = false
+    private var betaChrome: NetaSAmbientChrome? = null
+    private val betaMusicListeners = java.util.concurrent.CopyOnWriteArrayList<(CockpitMusicSnapshot) -> Unit>()
+    @Volatile
+    private var latestBetaMusic = CockpitMusicSnapshot()
+
+    private fun publishBetaMusic(snapshot: CockpitMusicSnapshot) {
+        latestBetaMusic = snapshot
+        for (l in betaMusicListeners) {
+            try { l(snapshot) } catch (_: Throwable) {}
+        }
+    }
+    private var betaVideoStage: FrameLayout? = null
+    private var pendingRenegotiateRunnable: Runnable? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -319,11 +348,24 @@ class IcocaProjectionActivity : AppCompatActivity() {
         }
 
         rootView?.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            updateSplitLayout(v.width, v.height)
+            if (com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) {
+                val stage = betaVideoStage
+                if (stage != null && v.width > 0 && v.height > 0) {
+                    betaChrome?.applySplitLayout(v.width, v.height, stage)
+                    scheduleSmartRenegotiate(v.width, v.height)
+                }
+            } else {
+                updateSplitLayout(v.width, v.height)
+            }
+        }
+
+        if (com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) {
+            setupBetaCarPlayChrome()
         }
 
         val view = findViewById<TextureView>(R.id.icoca_surface)
         textureView = view
+        betaChrome?.attachCarPlayTextureView(view)
         view.isClickable = true
         view.isFocusable = false
         view.setOnTouchListener { _, event ->
@@ -334,23 +376,48 @@ class IcocaProjectionActivity : AppCompatActivity() {
         view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
                 AppLog.i("ICCOA projection: surfaceTextureAvailable ${width}x$height")
+                val kept = savedSurfaceTexture
+                if (kept != null && kept != st) {
+                    try {
+                        view.setSurfaceTexture(kept)
+                        AppLog.i("ICCOA projection: restored kept SurfaceTexture seamlessly (zero pauseCast)")
+                        val surface = activeSurface ?: Surface(kept).also { activeSurface = it }
+                        bridge.setSurface(surface)
+                        return
+                    } catch (t: Throwable) {
+                        AppLog.w("ICCOA projection: restore kept SurfaceTexture failed, fallback to new: $t")
+                        try { kept.release() } catch (_: Throwable) {}
+                        savedSurfaceTexture = null
+                    }
+                }
+                savedSurfaceTexture = st
                 activeSurface?.release()
                 val surface = Surface(st)
                 activeSurface = surface
                 bridge.setSurface(surface)
+                applyAspectFitTransform()
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
                 AppLog.i("ICCOA projection: surfaceTextureSizeChanged ${width}x$height")
                 val surface = activeSurface ?: Surface(st).also { activeSurface = it }
                 bridge.setSurface(surface)
+                applyAspectFitTransform()
             }
 
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                AppLog.i("ICCOA projection: surfaceTextureDestroyed")
+                // Keep SurfaceTexture alive when occluded (e.g. reverse camera / 360 view / background)
+                // so we never call pauseCast() or break the active CarLink session; only release in onDestroy().
+                if (!isFinishing && !isDestroyed) {
+                    AppLog.i("ICCOA projection: surfaceTextureDestroyed while alive -> keeping SurfaceTexture to prevent disconnect")
+                    savedSurfaceTexture = st
+                    return false
+                }
+                AppLog.i("ICCOA projection: surfaceTextureDestroyed (finishing) -> releasing")
                 bridge.onSurfaceDestroyed()
                 activeSurface?.release()
                 activeSurface = null
+                savedSurfaceTexture = null
                 return true
             }
 
@@ -358,6 +425,7 @@ class IcocaProjectionActivity : AppCompatActivity() {
                 if (hintView?.visibility == View.VISIBLE) {
                     hintView?.visibility = View.GONE
                 }
+                applyAspectFitTransform()
                 if (!ambientLocked && !sampleScheduled) {
                     sampleScheduled = true
                     view.postDelayed({
@@ -413,6 +481,9 @@ class IcocaProjectionActivity : AppCompatActivity() {
             musicArtist?.text = "等待手机音乐"
             btnPlayPause?.setImageResource(R.drawable.ic_media_play)
             musicParticleWave?.setPlaying(false)
+            if (com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) {
+                publishBetaMusic(CockpitMusicSnapshot())
+            }
             return
         }
 
@@ -445,6 +516,23 @@ class IcocaProjectionActivity : AppCompatActivity() {
             if (localPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
         )
         musicParticleWave?.setPlaying(localPlaying)
+        if (com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) {
+            publishBetaMusic(
+                CockpitMusicSnapshot(
+                    info = CockpitNowPlaying(
+                        title = title,
+                        artist = artist,
+                        album = info.albumName?.trim().orEmpty(),
+                        lyrics = lyric.orEmpty(),
+                        playing = localPlaying,
+                        durationMs = totalMs,
+                        elapsedMs = 0L,
+                        updatedAtElapsedRealtime = android.os.SystemClock.elapsedRealtime(),
+                    ),
+                    artwork = null,
+                ),
+            )
+        }
         if (trackChanged) {
             AppLog.i("ICCOA music: title=\"$title\" artist=\"$artist\"")
         }
@@ -735,6 +823,47 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
     private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density
 
+    private fun applyAspectFitTransform() {
+        val view = textureView ?: return
+        val viewW = view.width
+        val viewH = view.height
+        val targetW = bridge.videoWidth
+        val targetH = bridge.videoHeight
+        if (viewW <= 0 || viewH <= 0 || targetW <= 0 || targetH <= 0) return
+
+        val key = "${viewW}x${viewH}_${targetW}x${targetH}"
+        if (key == lastTransformKey) return
+        lastTransformKey = key
+
+        val viewRatio = viewW.toFloat() / viewH.toFloat()
+        val videoRatio = targetW.toFloat() / targetH.toFloat()
+        val scaleX: Float
+        val scaleY: Float
+        if (videoRatio > viewRatio) {
+            // Video is wider than stage -> fit width, letterbox top/bottom
+            scaleX = 1f
+            scaleY = viewRatio / videoRatio
+        } else {
+            // Video is taller than stage -> fit height, pillarbox left/right
+            scaleX = videoRatio / viewRatio
+            scaleY = 1f
+        }
+        val dispW = viewW * scaleX
+        val dispH = viewH * scaleY
+        val dx = (viewW - dispW) * 0.5f
+        val dy = (viewH - dispH) * 0.5f
+
+        videoDisplayLeft = dx
+        videoDisplayTop = dy
+        videoDisplayW = dispW
+        videoDisplayH = dispH
+
+        val matrix = android.graphics.Matrix().apply {
+            setScale(scaleX, scaleY, viewW * 0.5f, viewH * 0.5f)
+        }
+        view.setTransform(matrix)
+    }
+
     private fun forwardTouch(event: MotionEvent): Boolean {
         val view = textureView ?: return false
         val viewW = view.width
@@ -744,17 +873,23 @@ class IcocaProjectionActivity : AppCompatActivity() {
         val targetH = bridge.videoHeight
         if (targetW <= 0 || targetH <= 0) return false
 
+        applyAspectFitTransform()
+        val dispW = if (videoDisplayW > 1f) videoDisplayW else viewW.toFloat()
+        val dispH = if (videoDisplayH > 1f) videoDisplayH else viewH.toFloat()
+        val dispL = videoDisplayLeft
+        val dispT = videoDisplayTop
+
         val count = event.pointerCount
         if (count <= 0) return false
         val ids = IntArray(count)
         val xs = IntArray(count)
         val ys = IntArray(count)
-        val sx = targetW.toFloat() / viewW
-        val sy = targetH.toFloat() / viewH
+        val sx = targetW.toFloat() / dispW
+        val sy = targetH.toFloat() / dispH
         for (i in 0 until count) {
             ids[i] = event.getPointerId(i)
-            xs[i] = (event.getX(i) * sx).toInt().coerceIn(0, targetW - 1)
-            ys[i] = (event.getY(i) * sy).toInt().coerceIn(0, targetH - 1)
+            xs[i] = ((event.getX(i) - dispL) * sx).toInt().coerceIn(0, targetW - 1)
+            ys[i] = ((event.getY(i) - dispT) * sy).toInt().coerceIn(0, targetH - 1)
         }
         val sent = bridge.sendTouch(event.action, ids, xs, ys)
         if (!sent && event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -946,6 +1081,12 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) {
+            betaChrome?.onResume()
+            hideTopStatusBarForBeta()
+            startCarGpsForwarding()
+            return
+        }
         ambientDrawable.startDrift()
         musicParticleWave?.startAnimation()
         envParticleWave?.startAnimation()
@@ -956,6 +1097,13 @@ class IcocaProjectionActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+        pendingRenegotiateRunnable = null
+        if (com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) {
+            betaChrome?.onPause()
+            stopCarGpsForwarding()
+            return
+        }
         ambientDrawable.pauseDrift()
         musicParticleWave?.stopAnimation()
         envParticleWave?.stopAnimation()
@@ -964,11 +1112,168 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+        pendingRenegotiateRunnable = null
+        betaChrome?.release()
+        betaChrome = null
         ambientDrawable.release()
         uiHandler.removeCallbacks(ticker)
+        bridge.onSurfaceDestroyed()
         activeSurface?.release()
         activeSurface = null
+        try { savedSurfaceTexture?.release() } catch (_: Throwable) {}
+        savedSurfaceTexture = null
         super.onDestroy()
+    }
+
+    private fun setupBetaCarPlayChrome() {
+        val proj = projectionContainer ?: return
+        val oldParent = proj.parent as? ViewGroup ?: return
+        oldParent.removeView(proj)
+
+        topZone?.visibility = View.GONE
+        bottomSpacer?.visibility = View.GONE
+        seamTop?.visibility = View.GONE
+        seamBot?.visibility = View.GONE
+
+        val hostRoot = FrameLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(Color.parseColor("#080A0F"))
+        }
+        val stage = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(Color.BLACK)
+        }
+        stage.addView(
+            proj,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        hostRoot.addView(stage)
+
+        hideTopStatusBarForBeta()
+        val betaTelemetry: VehicleTelemetryProvider = NetaMadeTelemetryClient(this)
+        val cockpitBridge = object : NetaCockpitHostBridge {
+            override val config = NetaCockpitHostConfig(
+                minimalistNoCoverMusicCard = true,
+                enableBottomDockColorSampling = true,
+                enableTelemetryTopBar = true,
+            )
+            override val telemetryProvider: VehicleTelemetryProvider = betaTelemetry
+            override fun observeMusic(listener: (CockpitMusicSnapshot) -> Unit): () -> Unit {
+                betaMusicListeners.add(listener)
+                try { listener(latestBetaMusic) } catch (_: Throwable) {}
+                return { betaMusicListeners.remove(listener) }
+            }
+            override fun onMediaAction(action: CockpitMediaAction) {
+                when (action) {
+                    CockpitMediaAction.PREVIOUS ->
+                        bridge.sendMediaKey(UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PREVIOUS)
+                    CockpitMediaAction.NEXT ->
+                        bridge.sendMediaKey(UCarCommon.KeyCodeType.KEY_CODE_MEDIA_NEXT)
+                    CockpitMediaAction.PLAY_PAUSE -> {
+                        val key = if (localPlaying) {
+                            UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PAUSE
+                        } else {
+                            UCarCommon.KeyCodeType.KEY_CODE_MEDIA_PLAY
+                        }
+                        bridge.sendMediaKey(key)
+                        localPlaying = !localPlaying
+                    }
+                }
+            }
+            override fun onRequestVoiceAssistant() {
+                try {
+                    val vrKey = UCarCommon.KeyCodeType.values().firstOrNull {
+                        val n = it.toString()
+                        n.contains("VR", ignoreCase = true) || n.contains("VOICE", ignoreCase = true)
+                    }
+                    if (vrKey != null) bridge.sendMediaKey(vrKey)
+                } catch (_: Throwable) {
+                    AppLog.w("ICCOA Beta: voice assist key not supported")
+                }
+            }
+        }
+        val chrome = NetaSAmbientChrome(
+            context = this,
+            bridge = cockpitBridge,
+        )
+        hostRoot.background = chrome.ambientDrawable
+        hostRoot.addView(chrome.topZone)
+        hostRoot.addView(chrome.bottomSpacer)
+        hostRoot.addView(chrome.videoFrameStroke)
+        chrome.attachMusicObserver()
+        val sysNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        chrome.setCarNightMode(sysNight)
+        chrome.setTheme(!sysNight)
+
+        betaChrome = chrome
+        betaVideoStage = stage
+        rootView = hostRoot
+        setContentView(hostRoot)
+        hostRoot.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.width > 0 && v.height > 0) {
+                chrome.applySplitLayout(v.width, v.height, stage)
+                scheduleSmartRenegotiate(v.width, v.height)
+            }
+        }
+    }
+
+    private fun hideTopStatusBarForBeta() {
+        if (!com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.insetsController?.let { ic ->
+                ic.hide(android.view.WindowInsets.Type.statusBars())
+                ic.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_FULLSCREEN
+        }
+    }
+
+    private fun scheduleSmartRenegotiate(rootW: Int, rootH: Int) {
+        // Never tear down an active session while occluded/backgrounded (e.g. reverse camera)
+        if (!isForeground || isFinishing || isDestroyed) {
+            pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+            pendingRenegotiateRunnable = null
+            return
+        }
+        val target = NetaSAmbientLayoutMath.negotiatedVideoSize(rootW, rootH, true) ?: return
+        val curW = bridge.videoWidth
+        val curH = bridge.videoHeight
+        if (curW <= 0 || curH <= 0) return
+
+        val curRatio = curW.toFloat() / curH.toFloat()
+        val targetRatio = target.first.toFloat() / target.second.toFloat()
+        val ratioDiff = kotlin.math.abs(curRatio - targetRatio) / curRatio.coerceAtLeast(0.1f)
+
+        // Only renegotiate on major orientation/split flips (> 35% aspect ratio change) stable for 2.5s
+        if (ratioDiff <= 0.35f) {
+            pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+            pendingRenegotiateRunnable = null
+            return
+        }
+
+        pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+        val r = Runnable {
+            pendingRenegotiateRunnable = null
+            if (isForeground && !isFinishing && !isDestroyed) {
+                AppLog.i("ICCOA Beta: 窗口比例稳定大变化 (${curW}x${curH} -> ${target.first}x${target.second})，触发平滑重协商")
+                bridge.setScreenSize(target.first, target.second)
+                bridge.start()
+            }
+        }
+        pendingRenegotiateRunnable = r
+        uiHandler.postDelayed(r, 2500L)
     }
 
     private fun applySystemUiMode() {

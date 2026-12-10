@@ -751,9 +751,10 @@ public class IccoaManager {
             final int focusGain;
             final int streamType;
             if (type == UCarCommon.AudioType.STREAM_TTS) {
-                // 哪吒 S 车机对侧载 App 的 USAGE_ASSISTANCE_NAVIGATION_GUIDANCE(12) 独立导航总线容易静音，
-                // 改走已验证发声的 USAGE_MEDIA(1) + STREAM_MUSIC(3) + MAY_DUCK 混音输出，确保导航语音必出声。
-                usage = android.media.AudioAttributes.USAGE_MEDIA;
+                // 使用标准车机导航声道 USAGE_ASSISTANCE_NAVIGATION_GUIDANCE(12) + MAY_DUCK(3)：
+                // 1. 走独立导航通道与独立导航音量，不再占用媒体/音乐通道；
+                // 2. 严禁传 AUDIOFOCUS_NONE(0)，否则 Android 8+ AudioFocusRequest.Builder(0) 会抛 IllegalArgumentException 导致开启百度地图崩溃退出。
+                usage = android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE;
                 contentType = android.media.AudioAttributes.CONTENT_TYPE_SPEECH;
                 focusGain = android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
                 streamType = android.media.AudioManager.STREAM_MUSIC;

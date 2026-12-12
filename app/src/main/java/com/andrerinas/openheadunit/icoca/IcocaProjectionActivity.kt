@@ -147,6 +147,8 @@ class IcocaProjectionActivity : AppCompatActivity() {
     }
     private var betaVideoStage: FrameLayout? = null
     private var pendingRenegotiateRunnable: Runnable? = null
+    private var pendingRenegotiateTarget: Pair<Int, Int>? = null
+    private var lastRequestedRenegotiateTarget: Pair<Int, Int>? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -426,6 +428,13 @@ class IcocaProjectionActivity : AppCompatActivity() {
                     hintView?.visibility = View.GONE
                 }
                 applyAspectFitTransform()
+                if (com.andrerinas.openheadunit.BuildConfig.NETAS_BETA_CHROME) {
+                    rootView?.let { root ->
+                        if (root.width > 0 && root.height > 0) {
+                            scheduleSmartRenegotiate(root.width, root.height)
+                        }
+                    }
+                }
                 if (!ambientLocked && !sampleScheduled) {
                     sampleScheduled = true
                     view.postDelayed({
@@ -840,13 +849,14 @@ class IcocaProjectionActivity : AppCompatActivity() {
         val scaleX: Float
         val scaleY: Float
         if (videoRatio > viewRatio) {
-            // Video is wider than stage -> fit width, letterbox top/bottom
-            scaleX = 1f
-            scaleY = viewRatio / videoRatio
-        } else {
-            // Video is taller than stage -> fit height, pillarbox left/right
+            // Cover the stage while ICCOA negotiates its measured canvas ratio;
+            // this avoids large black bands above and below on the tall panel.
             scaleX = videoRatio / viewRatio
             scaleY = 1f
+        } else {
+            // Taller stream: cover the stage and crop the top/bottom edges.
+            scaleX = 1f
+            scaleY = viewRatio / videoRatio
         }
         val dispW = viewW * scaleX
         val dispH = viewH * scaleY
@@ -1255,19 +1265,31 @@ class IcocaProjectionActivity : AppCompatActivity() {
         val curRatio = curW.toFloat() / curH.toFloat()
         val targetRatio = target.first.toFloat() / target.second.toFloat()
         val ratioDiff = kotlin.math.abs(curRatio - targetRatio) / curRatio.coerceAtLeast(0.1f)
+        val widthDiff = kotlin.math.abs(target.first - curW).toFloat() / curW.coerceAtLeast(1)
+        val heightDiff = kotlin.math.abs(target.second - curH).toFloat() / curH.coerceAtLeast(1)
 
-        // Only renegotiate on major orientation/split flips (> 35% aspect ratio change) stable for 2.5s
-        if (ratioDiff <= 0.35f) {
+        // Renegotiate on framing or stage-size changes; ratio-only checks miss resolutions
+        // that change substantially while keeping the same portrait/split aspect ratio.
+        if (ratioDiff <= 0.08f && widthDiff <= 0.12f && heightDiff <= 0.12f) {
             pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
             pendingRenegotiateRunnable = null
+            pendingRenegotiateTarget = null
+            lastRequestedRenegotiateTarget = null
             return
         }
 
+        // Surface updates happen every frame. Do not keep restarting the debounce
+        // timer or renegotiate the same target while the phone responds.
+        if (target == pendingRenegotiateTarget || target == lastRequestedRenegotiateTarget) return
+
         pendingRenegotiateRunnable?.let { uiHandler.removeCallbacks(it) }
+        pendingRenegotiateTarget = target
         val r = Runnable {
             pendingRenegotiateRunnable = null
+            pendingRenegotiateTarget = null
             if (isForeground && !isFinishing && !isDestroyed) {
-                AppLog.i("ICCOA Beta: 窗口比例稳定大变化 (${curW}x${curH} -> ${target.first}x${target.second})，触发平滑重协商")
+                AppLog.i("ICCOA Beta: 窗口尺寸/比例变化 (${curW}x${curH} -> ${target.first}x${target.second})，触发平滑重协商")
+                lastRequestedRenegotiateTarget = target
                 bridge.setScreenSize(target.first, target.second)
                 bridge.start()
             }
